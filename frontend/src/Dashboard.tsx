@@ -104,17 +104,17 @@ function Kpis() {
   const nrw = usePoll<Nrw>('/api/nrw', 5000)
   const night = usePoll<Night>('/api/nightflow', 15000)?.campus
   const serious = (m?.open_alerts ?? []).filter((a) => a.severity === 'critical' || a.severity === 'high').length
-  const items: { k: string; v: string; sub?: string; tone?: 'good' | 'bad' | 'warn' }[] = [
-    { k: t('kpi.score'), v: sc ? `${sc.campus}` : '…', sub: '/ 100', tone: sc ? (sc.campus < 80 ? 'bad' : sc.campus < 95 ? 'warn' : 'good') : undefined },
-    { k: t('kpi.nrw'), v: nrw?.nrw_pct != null ? `${nrw.nrw_pct}%` : '…',
+  const items: { k: string; v: string; sub?: string; why?: string; tone?: 'good' | 'bad' | 'warn' }[] = [
+    { k: t('kpi.score'), why: t('why.score'), v: sc ? `${sc.campus}` : '…', sub: '/ 100', tone: sc ? (sc.campus < 80 ? 'bad' : sc.campus < 95 ? 'warn' : 'good') : undefined },
+    { k: t('kpi.nrw'), why: t('why.nrw'), v: nrw?.nrw_pct != null ? `${nrw.nrw_pct}%` : '…',
       sub: nrw ? (nrw.excluded?.length ? t('kpi.nrw_ex', { s: nrw.excluded.join(', ') })
         : t('kpi.nrw_sub', { l: Math.round(nrw.nrw_l).toLocaleString('en-IN'), now: (nrw.now_lpm ?? 0).toFixed(1) })) : undefined,
       tone: nrw?.nrw_pct != null ? (nrw.nrw_pct >= 1 ? 'bad' : nrw.nrw_pct >= 0.5 ? 'warn' : 'good') : undefined },
-    { k: t('kpi.night'), v: night ? `${night.last_lpm.toFixed(1)}` : '…', sub: night?.usual_lpm != null ? `L/min · ${t('kpi.night_sub', { usual: night.usual_lpm.toFixed(1) })}` : 'L/min',
+    { k: t('kpi.night'), why: t('why.night'), v: night ? `${night.last_lpm.toFixed(1)}` : '…', sub: night?.usual_lpm != null ? `L/min · ${t('kpi.night_sub', { usual: night.usual_lpm.toFixed(1) })}` : 'L/min',
       tone: night?.change_pct != null ? (night.change_pct > 20 ? 'bad' : 'good') : undefined },
-    { k: t('kpi.lost'), v: m ? rs(m.totals.rupees_lost) : '…', sub: m ? t('kpi.lost_sub', { kl: Math.round(m.totals.litres_saved / 1000) }) : undefined,
+    { k: t('kpi.lost'), why: t('why.lost'), v: m ? rs(m.totals.rupees_lost) : '…', sub: m ? t('kpi.lost_sub', { kl: Math.round(m.totals.litres_saved / 1000) }) : undefined,
       tone: m && m.totals.rupees_lost > 0 ? 'bad' : 'good' },
-    { k: t('kpi.alerts'), v: m ? String(m.open_alerts.length) : '…', sub: m ? (m.open_alerts.length ? t('kpi.alerts_sub', { n: serious }) : t('kpi.alerts_ok')) : undefined,
+    { k: t('kpi.alerts'), why: t('why.alerts'), v: m ? String(m.open_alerts.length) : '…', sub: m ? (m.open_alerts.length ? t('kpi.alerts_sub', { n: serious }) : t('kpi.alerts_ok')) : undefined,
       tone: m ? (serious ? 'bad' : m.open_alerts.length ? 'warn' : 'good') : undefined },
   ]
   return (
@@ -122,6 +122,7 @@ function Kpis() {
       {items.map((x) => (
         <div key={x.k} className={`kpi-card ${x.tone ?? ''}`}>
           <small>{x.k}</small><b>{x.v}</b>{x.sub && <span>{x.sub}</span>}
+          {x.why && <p className="dash-why">{x.why}</p>}
         </div>
       ))}
     </div>
@@ -249,6 +250,7 @@ function WaterBalance({ net }: { net: Network }) {
   return (
     <div className={`panel bal ${hot ? 'hot' : ''}`}>
       <h3>{t('bal.title')} <small>{t('bal.sub')}</small></h3>
+        <p className="dash-why">{t('why.bal')}</p>
       <div className="bal-top">
         <div><small>{t('bal.lost')}</small><b>{n?.nrw_pct ?? '…'}<i>%</i></b></div>
         <div className="bal-right">
@@ -274,6 +276,7 @@ function Recs({ limit = 6, compact = false }: { limit?: number; compact?: boolea
   return (
     <div className={`panel ${compact ? 'recs-compact' : ''}`}>
       <h3>{t('r.title')}</h3>
+      <p className="dash-why">{t('why.recs')}</p>
       <ol className="recs">
         {(recs ?? []).slice(0, limit).map((r, i) => (
           <li key={i} className={`p${r.priority}`}><span>{r.text}</span>{r.rupees_per_month > 0 && <em>{t('r.save', { rs: rs(r.rupees_per_month) })}</em>}</li>
@@ -288,7 +291,7 @@ function Overview({ net, sel, setSel }: { net: Network; sel: string; setSel: (b:
   const b = net.buildings.find((x) => x.id === sel) ?? net.buildings[0]
   return (
     <div className="ov">
-      <div className="panel ov-map"><h3>{t('map.title')}</h3><NetworkMap net={net} sel={sel} onSelect={setSel} /></div>
+      <div className="panel ov-map"><h3>{t('map.title')}</h3><p className="dash-why">{t('why.map')}</p><NetworkMap net={net} sel={sel} onSelect={setSel} /></div>
       <BuildingRail net={net} sel={sel} setSel={setSel} />
       <BuildingDetail net={net} b={b} />
       <div className="ov-side"><WaterBalance net={net} /><Recs limit={3} compact /></div>
