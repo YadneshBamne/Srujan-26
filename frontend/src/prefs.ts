@@ -8,11 +8,11 @@ export type Lang = 'en' | 'hi' | 'mr'
 /** Chart colours. SVG presentation attributes can't read CSS variables, so the charts take these. */
 export const PALETTES = {
   dark: {
-    text: '#ECEEF1', muted: '#7E8691', grid: 'rgba(255,255,255,.05)', axis: '#6B727C',
-    water: '#4BA3FF', waterFill: 'rgba(75,163,255,.14)', tankLine: '#8B95A3', tankFill: 'rgba(139,149,163,.10)',
-    band: 'rgba(75,163,255,.12)', ok: '#3DD68C', warn: '#F5B544', bad: '#FF6464', dim: '#3A4049',
-    pipe: '#3A4049', node: '#16191E', nodeLine: 'rgba(255,255,255,.10)',
-    series: ['#4BA3FF', '#A5D0FF', '#F5B544', '#3DD68C', '#C3A6FF', '#6B7686'],
+    text: '#0E3A42', muted: '#6E8B91', grid: 'rgba(20,112,127,.10)', axis: '#6E8B91',
+    water: '#14707F', waterFill: 'rgba(20,112,127,.14)', tankLine: '#9DB3B7', tankFill: 'rgba(157,179,183,.16)',
+    band: 'rgba(20,112,127,.12)', ok: '#1F7A5A', warn: '#C4761C', bad: '#D2453C', dim: '#D3C0A0',
+    pipe: '#C9B899', node: '#FFFDF8', nodeLine: '#E6D8BE',
+    series: ['#14707F', '#3E9BA8', '#D2453C', '#C4761C', '#5B8FA6', '#7FB8C0'],
   },
   light: {
     text: '#0B0D10', muted: '#6B7280', grid: '#EDEFF2', axis: '#6B7280',

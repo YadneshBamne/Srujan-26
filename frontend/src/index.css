@@ -1,20 +1,20 @@
 /* ---- theme tokens ---------------------------------------------------------------------------
-   Graphite neutrals, one water-blue accent; colour is kept for state (ok / warn / bad) only.
-   Dark is the default. "Projector mode" ([data-theme=light]) is a high-contrast light theme: dark
-   themes wash out on projectors in bright halls. Charts take the same colours from prefs.ts. */
+   Water palette: warm cream paper, deep teal ink, one teal accent, coral kept for real losses.
+   Cards sit a shade lighter than the page so the watercolour wash behind them shows in the gaps.
+   Charts take the same colours from prefs.ts. */
 :root {
-  --bg: #0B0C0E; --surface: #121418; --surface-2: #171A1F; --surface-3: #1F232A;
-  --hud: rgba(18,20,24,.86); --border: rgba(255,255,255,.07); --border-2: rgba(255,255,255,.12);
-  --shadow: 0 1px 0 rgba(255,255,255,.03) inset, 0 8px 24px -12px rgba(0,0,0,.6);
-  --text: #ECEEF1; --text-2: #B4BAC3; --muted: #7E8691;
-  --accent: #4BA3FF; --accent-ink: #FFFFFF; --accent-soft: rgba(75,163,255,.12);
-  --ok: #3DD68C; --warn: #F5B544; --bad: #FF6464;
-  --ok-soft: rgba(61,214,140,.10); --warn-soft: rgba(245,181,68,.10); --bad-soft: rgba(255,100,100,.10);
-  --track: rgba(255,255,255,.06); --stored: #8B95A3;
-  --inverse: #ECEEF1; --inverse-ink: #0B0C0E;
+  --bg: #FBF3E3; --surface: #FFFDF8; --surface-2: #F7EEDD; --surface-3: #EFE3CC;
+  --hud: rgba(255,253,248,.92); --border: #E6D8BE; --border-2: #D3C0A0;
+  --shadow: 0 1px 2px rgba(14,58,66,.05), 0 10px 26px -18px rgba(14,58,66,.35);
+  --text: #0E3A42; --text-2: #2F5F68; --muted: #6E8B91;
+  --accent: #14707F; --accent-ink: #FFFDF8; --accent-soft: rgba(20,112,127,.10);
+  --ok: #1F7A5A; --warn: #C4761C; --bad: #D2453C;
+  --ok-soft: rgba(31,122,90,.10); --warn-soft: rgba(196,118,28,.11); --bad-soft: rgba(210,69,60,.10);
+  --track: #EFE3CC; --stored: #9DB3B7;
+  --inverse: #0E3A42; --inverse-ink: #FFFDF8;
   font-family: 'Geist Variable', ui-sans-serif, system-ui, sans-serif; font-size: 13px; line-height: 1.45;
   font-feature-settings: 'ss01', 'cv11'; -webkit-font-smoothing: antialiased; color: var(--text); background: var(--bg);
-  color-scheme: dark;
+  color-scheme: light;
 }
 [data-theme='light'] {
   --bg: #F4F5F7; --surface: #FFFFFF; --surface-2: #F7F8FA; --surface-3: #ECEEF1;
@@ -539,19 +539,53 @@ button:focus-visible, select:focus-visible, input:focus-visible, [role='button']
 .kpi-card .dash-why { margin-top: 6px; font-size: 11px; opacity: .75; max-width: none; }
 .ov-map .dash-why { margin-bottom: 6px; }
 
-/* ---- water backdrop behind the dashboard ----
-   Layered in CSS only: no image file to ship, no licence to worry about, and it inherits
-   the theme colour instead of locking in a photo that would fight the panels. */
-.dash { position: relative; }
+/* ---- watercolour wash behind the dashboard ----
+   Layered in CSS only: no image file to ship, no licence to worry about, and it follows the
+   theme instead of locking in a photo that would fight the cards. */
 .dash::before {
   content: ''; position: fixed; inset: 0; z-index: 0; pointer-events: none;
   background:
-    radial-gradient(1200px 620px at 12% -12%, rgba(63, 211, 190, 0.17), transparent 62%),
-    radial-gradient(1000px 560px at 96% -6%, rgba(70, 140, 225, 0.15), transparent 60%),
-    radial-gradient(820px 720px at 50% 118%, rgba(63, 211, 190, 0.11), transparent 62%),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240' viewBox='0 0 240 240'%3E%3Cg fill='none' stroke='%233FD3BE' stroke-opacity='0.075' stroke-width='1.2'%3E%3Cpath d='M0 40 Q60 10 120 40 T240 40'/%3E%3Cpath d='M0 90 Q60 60 120 90 T240 90'/%3E%3Cpath d='M0 140 Q60 110 120 140 T240 140'/%3E%3Cpath d='M0 190 Q60 160 120 190 T240 190'/%3E%3C/g%3E%3C/svg%3E") repeat,
-    linear-gradient(180deg, #060b0f 0%, #070d12 55%, #050a0e 100%);
+    radial-gradient(900px 520px at 4% -8%, rgba(120,196,206,.34), transparent 62%),
+    radial-gradient(760px 460px at 98% -4%, rgba(96,152,186,.24), transparent 60%),
+    radial-gradient(700px 620px at 46% 116%, rgba(120,196,206,.26), transparent 64%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260' viewBox='0 0 260 260'%3E%3Cg fill='none' stroke='%2314707F' stroke-opacity='0.10' stroke-width='1.1'%3E%3Cpath d='M0 44 Q65 12 130 44 T260 44'/%3E%3Cpath d='M0 98 Q65 66 130 98 T260 98'/%3E%3Cpath d='M0 152 Q65 120 130 152 T260 152'/%3E%3Cpath d='M0 206 Q65 174 130 206 T260 206'/%3E%3C/g%3E%3C/svg%3E") repeat,
+    linear-gradient(180deg, #FCF5E7 0%, #FBF3E3 46%, #F6EBD6 100%);
 }
 .dash > * { position: relative; z-index: 1; }
-/* keep the panels solid so the backdrop never fights the numbers */
-.dash .panel { background: var(--surface, #0e161c); }
+/* keep the cards opaque so the wash never fights the numbers */
+.dash .panel, .dash .kpis, .dash .acc-cards .kpi-card { background: var(--surface); }
+
+/* ---- water theme: deep-teal HUD, separate KPI cards, stronger wash -------------------------
+   Reference-driven restyle. The top bar carries the deep teal so the page has one dark anchor
+   the way the reference does; the cards stay cream so the numbers keep full contrast. */
+.top { background: #0E3A42; border-color: #0E3A42; color: #FFFDF8; }
+.top .brand b { color: #FFFDF8; }
+.top .brand > span:last-child { color: rgba(255,253,248,.62); border-left-color: rgba(255,253,248,.18); }
+.top .brand .mark { background: #2FA9B8; color: #06262C; }
+.top nav { background: rgba(255,253,248,.10); border-color: rgba(255,253,248,.16); }
+.top nav button { color: rgba(255,253,248,.74); }
+.top nav button:hover { color: #FFFDF8; }
+.top nav button.on { background: rgba(255,253,248,.18); color: #FFFDF8; box-shadow: none; }
+[data-theme='light'] .top nav button.on { background: rgba(255,253,248,.20); color: #FFFDF8; box-shadow: none; }
+.top .clock { color: #FFFDF8; }
+.top .clock small, .top .kpi small { color: rgba(255,253,248,.62); }
+.top .kpi b { color: #FFFDF8; }
+.top .mute, .top .incidents-toggle { background: rgba(255,253,248,.10); border-color: rgba(255,253,248,.18); color: #FFFDF8; }
+
+/* KPI row keeps its original joined strip: he said he likes that layout, so only the
+   colour changes, not the structure. */
+.kpis .kpi-card small { color: var(--accent); }
+
+/* the wash has to actually read at phone size: bigger blooms, a visible wave line, and the
+   cards pulled in from the edges so the water shows between them */
+.dash::before {
+  background:
+    radial-gradient(620px 460px at 4% 2%, rgba(84,178,198,.62), transparent 62%),
+    radial-gradient(520px 400px at 24% 16%, rgba(126,204,214,.46), transparent 66%),
+    radial-gradient(660px 480px at 98% 6%, rgba(62,136,178,.50), transparent 62%),
+    radial-gradient(540px 440px at 80% 44%, rgba(104,190,202,.34), transparent 66%),
+    radial-gradient(700px 540px at 14% 94%, rgba(84,178,198,.48), transparent 64%),
+    radial-gradient(580px 460px at 64% 110%, rgba(62,136,178,.40), transparent 62%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300' viewBox='0 0 300 300'%3E%3Cg fill='none' stroke='%230F5F6C' stroke-opacity='0.17' stroke-width='1.4'%3E%3Cpath d='M0 50 Q75 14 150 50 T300 50'/%3E%3Cpath d='M0 112 Q75 76 150 112 T300 112'/%3E%3Cpath d='M0 174 Q75 138 150 174 T300 174'/%3E%3Cpath d='M0 236 Q75 200 150 236 T300 236'/%3E%3C/g%3E%3C/svg%3E") repeat,
+    linear-gradient(180deg, #F6EBD3 0%, #FBF3E3 44%, #F0E0C2 100%);
+}
