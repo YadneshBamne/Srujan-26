@@ -529,3 +529,12 @@ button:focus-visible, select:focus-visible, input:focus-visible, [role='button']
 .ml-day > span > i { display: block; width: 100%; border-radius: 4px 4px 0 0; transition: height .3s ease; }
 .ml-day b { font-size: 11.5px; }
 .ml-day small { font-size: 10px; opacity: .6; white-space: nowrap; }
+
+/* ---- plain-English explanation lines on the dashboard ----
+   Named dash-why, not why: AlertDetail.tsx already styles .why for the alert sheet. */
+.dash-why {
+  font-size: 11.5px; line-height: 1.45; color: var(--text-2); opacity: .82; margin: 3px 0 0;
+  max-width: 46ch;
+}
+.kpi-card .dash-why { margin-top: 6px; font-size: 11px; opacity: .75; max-width: none; }
+.ov-map .dash-why { margin-bottom: 6px; }
