@@ -14,12 +14,15 @@ const PRESETS: { label: string; icon: IconName; body: object; then?: object; not
 ]
 const KINDS = ['leak', 'burst', 'overflow', 'tap_left_open', 'sensor_fault', 'supply_cut']
 
-export function Chaos({ net, autoShut = false }: { net: Network | null; autoShut?: boolean }) {
+export function Chaos({ net, autoShut = false, openNonce = 0 }: { net: Network | null; autoShut?: boolean; openNonce?: number }) {
   const m = useLive(500)
   const [open, setOpen] = useState(!autoShut)
   // Fold away when the dashboard opens (it would cover the charts); unfold again on the 3D views.
   const [wasShut, setWasShut] = useState(autoShut)
   if (wasShut !== autoShut) { setWasShut(autoShut); setOpen(!autoShut) }
+  // the tour strip can ask the panel to unfold without owning its state
+  const [nonce, setNonce] = useState(openNonce)
+  if (nonce !== openNonce) { setNonce(openNonce); setOpen(true) }
   const [custom, setCustom] = useState(false)
   const [f, setF] = useState({ type: 'leak', target: 'ZA', magnitude: '', kind: 'flatline', duration: '' })
   const [msg, setMsg] = useState('')

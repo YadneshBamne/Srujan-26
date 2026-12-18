@@ -28,6 +28,13 @@
   --inverse: #0B0D10; --inverse-ink: #FFFFFF;
   color-scheme: light;
 }
+/* Instrument Serif, self-hosted: the hero headline needs a display face, and a CDN link would
+   fail in a hall with no wifi. Two files, latin only. */
+@font-face { font-family: 'Instrument Serif'; font-style: normal; font-weight: 400; font-display: swap;
+  src: url('/fonts/instrument-serif.woff2') format('woff2'); }
+@font-face { font-family: 'Instrument Serif'; font-style: italic; font-weight: 400; font-display: swap;
+  src: url('/fonts/instrument-serif-italic.woff2') format('woff2'); }
+
 * { box-sizing: border-box; }
 html, body, #root { margin: 0; height: 100%; }
 body { overflow: hidden; }
@@ -589,3 +596,150 @@ button:focus-visible, select:focus-visible, input:focus-visible, [role='button']
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300' viewBox='0 0 300 300'%3E%3Cg fill='none' stroke='%230F5F6C' stroke-opacity='0.17' stroke-width='1.4'%3E%3Cpath d='M0 50 Q75 14 150 50 T300 50'/%3E%3Cpath d='M0 112 Q75 76 150 112 T300 112'/%3E%3Cpath d='M0 174 Q75 138 150 174 T300 174'/%3E%3Cpath d='M0 236 Q75 200 150 236 T300 236'/%3E%3C/g%3E%3C/svg%3E") repeat,
     linear-gradient(180deg, #F6EBD3 0%, #FBF3E3 44%, #F0E0C2 100%);
 }
+
+/* ---- first screen: hero --------------------------------------------------------------------
+   One claim, one visual, one way in. SVG + CSS on purpose: the opening frame of a live demo
+   must not depend on WebGL compiling. */
+.hero { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; overflow: auto; background: #FBF3E3; }
+.hero-wash {
+  position: absolute; inset: 0; pointer-events: none;
+  background:
+    radial-gradient(900px 560px at 2% -6%, rgba(84,178,198,.55), transparent 62%),
+    radial-gradient(760px 480px at 100% 4%, rgba(62,136,178,.42), transparent 60%),
+    radial-gradient(820px 620px at 40% 116%, rgba(84,178,198,.42), transparent 64%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='460' height='460' viewBox='0 0 460 460'%3E%3Cg fill='none' stroke='%230F5F6C' stroke-opacity='0.055' stroke-width='1.3'%3E%3Cpath d='M0 80 Q115 30 230 80 T460 80'/%3E%3Cpath d='M0 190 Q115 140 230 190 T460 190'/%3E%3Cpath d='M0 300 Q115 250 230 300 T460 300'/%3E%3Cpath d='M0 410 Q115 360 230 410 T460 410'/%3E%3C/g%3E%3C/svg%3E") repeat;
+}
+.hero-inner { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); align-items: center;
+  gap: 48px; width: min(1180px, 100%); padding: 48px 40px; }
+.hero-eyebrow { display: inline-flex; align-items: center; gap: 9px; font-size: 12.5px; font-weight: 600; letter-spacing: .06em;
+  text-transform: uppercase; color: #14707F; }
+.hero-eyebrow i { width: 7px; height: 7px; border-radius: 50%; background: #1F7A5A; box-shadow: 0 0 0 4px rgba(31,122,90,.16); }
+.hero h1 { margin: 18px 0 0; font-family: 'Instrument Serif', Georgia, 'Times New Roman', serif; font-weight: 400;
+  font-size: clamp(48px, 6.4vw, 94px); line-height: .96; letter-spacing: -.015em; color: #0E3A42; }
+.hero h1 em { font-style: italic; color: #14707F; background: none; }
+.hero-lede { margin: 22px 0 0; font-size: 18px; line-height: 1.5; color: #2F5F68; max-width: 42ch; }
+.hero-cta { display: flex; gap: 10px; margin-top: 26px; flex-wrap: wrap; }
+.hero-primary, .hero-ghost { display: inline-flex; align-items: center; gap: 9px; border-radius: 11px; padding: 14px 24px; font-size: 15px; font-weight: 600; border: 1px solid transparent; }
+.hero-primary { background: #0E3A42; color: #FFFDF8; box-shadow: 0 10px 24px -14px rgba(14,58,66,.8); }
+.hero-primary:hover { background: #14707F; }
+.hero-ghost { background: rgba(255,253,248,.7); color: #0E3A42; border-color: #D3C0A0; }
+.hero-ghost:hover { background: #FFFDF8; border-color: #14707F; }
+.hero-stats { display: grid; grid-template-columns: repeat(4, auto); gap: 26px; margin: 34px 0 0; padding-top: 22px; border-top: 1px solid rgba(20,112,127,.18); }
+.hero-stats dt { font-size: 27px; font-weight: 600; letter-spacing: -.02em; color: #0E3A42; font-variant-numeric: tabular-nums; }
+.hero-stats dd { margin: 3px 0 0; font-size: 12.5px; color: #6E8B91; }
+
+.hero-art { position: relative; display: grid; place-items: center; }
+.hero-art svg { width: 100%; max-width: 400px; height: auto; filter: drop-shadow(0 24px 40px rgba(14,58,66,.16)); }
+.h-pipe { fill: none; stroke: #14707F; stroke-opacity: .28; stroke-width: 10; stroke-linecap: round; }
+.h-pipe-flow { fill: none; stroke: #5EC4D2; stroke-width: 4; stroke-linecap: round; stroke-dasharray: 10 14; }
+/* The hero is a still frame: no scrolling water, no flowing pipes, no pulsing leak.
+   The wave shape and the dashed pipes stay, so it still reads as water and flow. */
+.h-tick { fill: #6E8B91; font-size: 10px; font-weight: 500; }
+.h-ring { fill: none; stroke: #D2453C; stroke-width: 1.5; opacity: .35; }
+.hero-art-tag { position: absolute; bottom: 2px; display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px;
+  background: rgba(255,253,248,.92); border: 1px solid #E6D8BE; font-size: 11.5px; font-weight: 500; color: #2F5F68; box-shadow: 0 8px 20px -14px rgba(14,58,66,.5); }
+.hero-art-dot { width: 7px; height: 7px; border-radius: 50%; background: #D2453C; }
+
+@media (max-width: 900px) {
+  .hero-inner { grid-template-columns: minmax(0, 1fr); gap: 28px; padding: 36px 22px; }
+  .hero-art { order: -1; } .hero-art svg { max-width: 250px; }
+  .hero-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+}
+
+/* floating readouts around the hero tank: they make the picture feel like a live screen */
+.hero-chip { position: absolute; display: flex; flex-direction: column; gap: 1px; padding: 9px 13px; border-radius: 10px;
+  background: rgba(255,253,248,.94); border: 1px solid #E6D8BE; box-shadow: 0 12px 26px -18px rgba(14,58,66,.55); }
+.hero-chip-a { top: 12%; left: -2%; }
+.hero-chip-b { bottom: 9%; right: -6%; }
+.hero-chip-k { font-size: 10.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: #6E8B91; }
+.hero-chip-v { font-size: 18px; font-weight: 600; color: #0E3A42; font-variant-numeric: tabular-nums; }
+@media (max-width: 900px) { .hero-chip-a { left: 0; } .hero-chip-b { right: 0; } }
+
+/* the liquid orb sits behind the tank: it gives the hero depth without competing with it */
+.hero-art { position: relative; }
+.hero-chip, .hero-art-tag { z-index: 2; }
+
+/* the primary button gets a light sweep on hover, so it feels pressable rather than painted on */
+.hero-primary { position: relative; overflow: hidden; }
+.hero-primary::after { content: ''; position: absolute; top: 0; bottom: 0; left: -60%; width: 45%;
+  background: linear-gradient(100deg, transparent, rgba(255,255,255,.28), transparent); transform: skewX(-18deg); }
+.hero-primary:hover::after { animation: heroSweep .75s ease-out; }
+@keyframes heroSweep { to { left: 130%; } }
+.hero-primary .ico { transition: transform .22s ease; }
+.hero-primary:hover .ico { transform: translateX(4px); }
+
+/* ---- tour strip on the dashboard --------------------------------------------------------- */
+.tour { position: absolute; top: 76px; left: 12px; right: 344px; z-index: 25; display: flex; align-items: center; gap: 18px;
+  padding: 11px 12px 11px 16px; border-radius: 12px; background: #0E3A42; color: #FFFDF8;
+  box-shadow: 0 14px 30px -20px rgba(14,58,66,.9); }
+.tour-lead { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.tour-lead b { font-size: 13px; font-weight: 600; }
+.tour-lead span { font-size: 11.5px; color: rgba(255,253,248,.66); }
+.tour-steps { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.tour .tour-step { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 9px; font-size: 12.5px; font-weight: 600;
+  background: rgba(255,253,248,.14); border: 1px solid rgba(255,253,248,.28); color: #FFFDF8; white-space: nowrap; }
+.tour-step i { display: grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; font-style: normal; font-size: 10.5px;
+  background: #5EC4D2; color: #06262C; font-weight: 700; }
+.tour .tour-step:hover { background: rgba(255,253,248,.24); }
+.tour .tour-step:disabled { opacity: .7; cursor: default; }
+.tour-done { background: #14707F; }
+.tour .tour-close { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: none; border: 0; color: rgba(255,253,248,.6); }
+.tour .tour-close:hover { background: rgba(255,253,248,.12); color: #FFFDF8; }
+@media (max-width: 1100px) { .tour { flex-direction: column; align-items: stretch; gap: 10px; } .tour-steps { margin-left: 0; } }
+
+/* when the tour is up, the dashboard starts below it instead of underneath it */
+.app.tour-open .dash { top: 140px; }
+
+
+/* ---- bigger dashboard type ------------------------------------------------------------------
+   Judges read this from a few feet away, on a projector, for about a minute. Every size in the
+   dashboard goes up one step and the headline numbers go up two. */
+.dash { font-size: 14.5px; }
+.dash .kpi-card b { font-size: 40px; letter-spacing: -.03em; }
+.dash .kpi-card small { font-size: 13.5px; }
+.dash .kpi-card span { font-size: 12.5px; }
+.dash .kpi-card .dash-why { font-size: 12.5px; }
+.dash .panel h3 { font-size: 15.5px; }
+.dash .panel h3 small { font-size: 13px; }
+.dash .panel h4 { font-size: 13.5px; }
+.dash .sub, .dash .dash-why { font-size: 13px; }
+.dash .rname { font-size: 14px; }
+.dash .rname small { font-size: 12.5px; }
+.dash .tabs button { font-size: 14px; padding: 7px 14px; }
+.dash .tools button { font-size: 13px; }
+.dash .seg button { font-size: 13px; }
+.dash .nm-name { font-size: 14.5px; }
+.dash .nm-flow { font-size: 12.5px; }
+.dash .nm-sub, .dash .nm-tag { font-size: 11.5px; }
+.dash .banner-main b { font-size: 17px; }
+.dash .banner-main span { font-size: 14px; }
+.dash .banner-num b { font-size: 22px; }
+
+/* the header numbers and the alert rail read from the back of the room too */
+.top .kpi b { font-size: 17px; }
+.top .kpi small { font-size: 12px; }
+.top .clock { font-size: 15px; }
+.top .clock small { font-size: 11.5px; }
+.alerts h3 { font-size: 15px; }
+.alerts .alert b { font-size: 14px; }
+.alerts .alert p { font-size: 13px; }
+.alerts .alert small { font-size: 12px; }
+
+/* ---- the campus rail moves into the alert column so the empty right strip carries live content ---- */
+.ov-map { grid-column: 1 / -1; }
+.alerts .rail-list { background: none; border: 0; border-radius: 0; box-shadow: none; padding: 9px 2px 2px; margin-top: 6px; border-top: 1px solid var(--border); }
+.alerts .rail-list h3 { margin: 0 0 3px 6px; font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.alerts .rail-list .rrow { padding: 6px 6px 7px; }
+.app.view-dashboard .alerts { display: flex; flex-direction: column; bottom: 12px; max-height: none; }
+.alerts .bal { background: none; border: 0; border-radius: 0; box-shadow: none; padding: 10px 4px 4px; margin-top: auto; border-top: 1px solid var(--border); }
+.alerts .bal h3 { margin-bottom: 2px; }
+.alerts .bal .dash-why { margin-top: 0; }
+.alerts .bal h3 { display: block; line-height: 1.35; }
+.alerts .bal h3 small { display: block; margin-left: 0; margin-top: 1px; }
+/* the right column of the reference layout: buildings, water balance, recommended actions */
+.ov { grid-template-columns: minmax(0, 1fr); }
+.alerts .bal { margin-top: 0; }
+.alerts .recs-compact { background: none; border: 0; border-radius: 0; box-shadow: none; padding: 10px 4px 4px; border-top: 1px solid var(--border); }
+.alerts .recs-compact h3 { margin-bottom: 2px; }
+.alerts .recs-compact .dash-why { margin-top: 0; }
+.alerts .recs li { font-size: 12.5px; }

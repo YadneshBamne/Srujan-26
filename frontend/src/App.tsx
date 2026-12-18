@@ -1,12 +1,14 @@
 // AquaTwin: three 3D views (PRD §8.6) + a 2D dashboard (§8.8). The HUD on top shows live status everywhere.
 import { CameraControls, Stats } from '@react-three/drei'
+import Hero from './Hero'
+import Tour from './Tour'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Bloom, EffectComposer } from '@react-three/postprocessing'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { AlertDetail, alarm } from './AlertDetail'
 import { Chaos } from './Chaos'
-import { Dashboard } from './Dashboard'
+import { Dashboard, BuildingRail, WaterBalance, Recs } from './Dashboard'
 import { SceneBoundary, webglAvailable, lowGpu } from './SceneBoundary'
 import { useT } from './i18n'
 import { Icon } from './Icon'
@@ -88,7 +90,7 @@ function Lights({ outdoor, bench }: { outdoor: boolean; bench: boolean }) {
   )
 }
 
-function Hud({ view, go, node, net, onAlert }: { view: View; go: (v: View) => void; node: Node | null; net: Network | null; onAlert: (id: number) => void }) {
+function Hud({ view, go, node, net, onAlert, chaosNonce, sel, setSel }: { view: View; go: (v: View) => void; node: Node | null; net: Network | null; onAlert: (id: number) => void; chaosNonce: number; sel: string; setSel: (b: string) => void }) {
   const connected = useConnection()
   const m = useLive(250)
   const [short, setShort] = useState(() => window.innerHeight < SHORT)
@@ -137,14 +139,21 @@ function Hud({ view, go, node, net, onAlert }: { view: View; go: (v: View) => vo
             <small>₹{a.rupees_lost.toLocaleString('en-IN')} · {Math.round(a.litres_lost).toLocaleString('en-IN')} L{a.action ? ` · ${a.action}` : ''}</small>
           </div>
         ))}
+        {view === 'dashboard' && net && <BuildingRail net={net} sel={sel} setSel={setSel} />}
+        {view === 'dashboard' && net && <WaterBalance net={net} />}
+        {view === 'dashboard' && <Recs limit={3} compact />}
       </aside>
-      <Chaos net={net} autoShut={view === 'dashboard' || (view === 'journey' && short)} />
+      <Chaos net={net} autoShut={view === 'dashboard' || (view === 'journey' && short)} openNonce={chaosNonce} />
     </>
   )
 }
 
 export default function App() {
   const net = useNetwork()
+  const [entered, setEntered] = useState(false)          // hero first, then the app
+  const [sel, setSel] = useState('')                    // which building the rail has open; the rail lives in the alert column
+  const [tourOpen, setTourOpen] = useState(true)          // the 60-second path, dismissable
+  const [chaosNonce, setChaosNonce] = useState(0)
   const [view, setView] = useState<View>('dashboard')
   const [has3d] = useState(webglAvailable)
   const [sceneReady, setSceneReady] = useState(false)      // the canvas mounts on the first 3D view, not before
@@ -172,9 +181,12 @@ export default function App() {
     cam.current.setLookAt(n.pos[0] + 3, n.pos[1] + 3, n.pos[2] + 4, ...n.pos, true).then(() => setView('hardware'))
   }
 
+  if (!entered) return <Hero onEnter={() => setEntered(true)} onCampus={() => { setEntered(true); go('campus') }} />
+
   return (
-    <div className={`app view-${view}`}>
-      {view === 'dashboard' && net && <Dashboard net={net} onAlert={setDetail} />}
+    <div className={`app view-${view}${tourOpen && view === 'dashboard' ? ' tour-open' : ''}`}>
+      {view === 'dashboard' && net && <Dashboard net={net} onAlert={setDetail} sel={sel || net.buildings[0].id} setSel={setSel} />}
+      {view === 'dashboard' && tourOpen && <Tour onOpenChaos={() => setChaosNonce((n) => n + 1)} onCampus={() => go('campus')} onClose={() => setTourOpen(false)} />}
       {view === 'quality' && <Suspense fallback={<div className="loading">Loading water-quality station…</div>}><Quality /></Suspense>}
       {/* the 3D canvas stays mounted (hidden, paused) on the dashboard: unmounting it mid-render breaks drei's labels */}
       {has3d && sceneReady ? <SceneBoundary fallback={<div className="scene-error"><h2>3D view unavailable</h2><p>Your monitoring dashboard is still running.</p><button onClick={() => go('dashboard')}>Return to dashboard</button></div>}><Canvas
@@ -198,7 +210,7 @@ export default function App() {
         {!lowGpu && <EffectComposer><Bloom luminanceThreshold={0.9} intensity={0.35} mipmapBlur /></EffectComposer>}
         {new URLSearchParams(location.search).has('fps') && <Stats />}
       </Canvas></SceneBoundary> : !has3d && isScene(view) && <div className="scene-error"><h2>3D is disabled on this browser</h2><p>Live monitoring and controls remain available.</p><button onClick={() => go('dashboard')}>Return to dashboard</button></div>}
-      <Hud view={view} go={go} node={view === 'hardware' ? current : null} net={net} onAlert={setDetail} />
+      <Hud view={view} go={go} node={view === 'hardware' ? current : null} net={net} onAlert={setDetail} chaosNonce={chaosNonce} sel={sel || (net ? net.buildings[0].id : '')} setSel={setSel} />
       {detail != null && <AlertDetail id={detail} onClose={() => setDetail(null)} />}
       {view === 'hardware' && current && <Suspense fallback={null}><HardwareOverlay node={current} /></Suspense>}
       {view === 'combined' && current && <Suspense fallback={null}><HardwareOverlay node={current} combined /></Suspense>}

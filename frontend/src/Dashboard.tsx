@@ -51,12 +51,12 @@ const pct = (x: number | null | undefined) => (x == null ? '…' : `${Math.round
 
 /** Shared chart styling: axes, grid and tooltip follow the theme. */
 function chartBits(pal: Palette) {
-  const tick = { fill: pal.axis, fontSize: 11 }
+  const tick = { fill: pal.axis, fontSize: 13 }
   return {
     tick, grid: <CartesianGrid stroke={pal.grid} vertical={false} />,
-    tip: { contentStyle: { background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, color: 'var(--text)', fontSize: 12 },
+    tip: { contentStyle: { background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, color: 'var(--text)', fontSize: 13.5 },
       labelStyle: { color: 'var(--muted)' }, itemStyle: { color: 'var(--text)' } },
-    legend: { wrapperStyle: { fontSize: 11, color: pal.muted }, iconSize: 12, iconType: 'plainline' as const },
+    legend: { wrapperStyle: { fontSize: 12.5, color: pal.muted }, iconSize: 12, iconType: 'plainline' as const },
   }
 }
 
@@ -138,7 +138,7 @@ function Tags({ b, net, m }: { b: Building; net: Network; m: Msg | null }) {
 }
 
 /** The campus rail: every building as one compact, clickable row with its status in words, not just colour. */
-function BuildingRail({ net, sel, setSel }: { net: Network; sel: string; setSel: (b: string) => void }) {
+export function BuildingRail({ net, sel, setSel }: { net: Network; sel: string; setSel: (b: string) => void }) {
   const m = useLive(500)
   const { t, bname } = useT()
   const sc = usePoll<Scores>('/api/scores', 5000)
@@ -232,7 +232,7 @@ function BuildingDetail({ net, b }: { net: Network; b: Building }) {
 }
 
 /** Campus water balance over the last 24 h: in = used + stored + lost. The lost part is non-revenue water. */
-function WaterBalance({ net }: { net: Network }) {
+export function WaterBalance({ net }: { net: Network }) {
   const m = useLive(500)
   const { t } = useT()
   const n = usePoll<Nrw>('/api/nrw', 5000)
@@ -271,7 +271,7 @@ function WaterBalance({ net }: { net: Network }) {
   )
 }
 
-function Recs({ limit = 6, compact = false }: { limit?: number; compact?: boolean }) {
+export function Recs({ limit = 6, compact = false }: { limit?: number; compact?: boolean }) {
   const { t } = useT()
   const recs = usePoll<Rec[]>('/api/recommendations', 4000)
   return (
@@ -293,9 +293,7 @@ function Overview({ net, sel, setSel }: { net: Network; sel: string; setSel: (b:
   return (
     <div className="ov">
       <div className="panel ov-map"><h3>{t('map.title')}</h3><p className="dash-why">{t('why.map')}</p><NetworkMap net={net} sel={sel} onSelect={setSel} /></div>
-      <BuildingRail net={net} sel={sel} setSel={setSel} />
       <BuildingDetail net={net} b={b} />
-      <div className="ov-side"><WaterBalance net={net} /><Recs limit={3} compact /></div>
     </div>
   )
 }
@@ -550,9 +548,8 @@ function Toolbar({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
   )
 }
 
-export function Dashboard({ net, onAlert }: { net: Network; onAlert: (id: number) => void }) {
+export function Dashboard({ net, onAlert, sel, setSel }: { net: Network; onAlert: (id: number) => void; sel: string; setSel: (b: string) => void }) {
   const [tab, setTab] = useState<Tab>('overview')
-  const [sel, setSel] = useState(net.buildings[0].id)
   return (
     <div className="dash">
       <Toolbar tab={tab} setTab={setTab} />
