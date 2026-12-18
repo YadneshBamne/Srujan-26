@@ -538,3 +538,20 @@ button:focus-visible, select:focus-visible, input:focus-visible, [role='button']
 }
 .kpi-card .dash-why { margin-top: 6px; font-size: 11px; opacity: .75; max-width: none; }
 .ov-map .dash-why { margin-bottom: 6px; }
+
+/* ---- water backdrop behind the dashboard ----
+   Layered in CSS only: no image file to ship, no licence to worry about, and it inherits
+   the theme colour instead of locking in a photo that would fight the panels. */
+.dash { position: relative; }
+.dash::before {
+  content: ''; position: fixed; inset: 0; z-index: 0; pointer-events: none;
+  background:
+    radial-gradient(1200px 620px at 12% -12%, rgba(63, 211, 190, 0.17), transparent 62%),
+    radial-gradient(1000px 560px at 96% -6%, rgba(70, 140, 225, 0.15), transparent 60%),
+    radial-gradient(820px 720px at 50% 118%, rgba(63, 211, 190, 0.11), transparent 62%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240' viewBox='0 0 240 240'%3E%3Cg fill='none' stroke='%233FD3BE' stroke-opacity='0.075' stroke-width='1.2'%3E%3Cpath d='M0 40 Q60 10 120 40 T240 40'/%3E%3Cpath d='M0 90 Q60 60 120 90 T240 90'/%3E%3Cpath d='M0 140 Q60 110 120 140 T240 140'/%3E%3Cpath d='M0 190 Q60 160 120 190 T240 190'/%3E%3C/g%3E%3C/svg%3E") repeat,
+    linear-gradient(180deg, #060b0f 0%, #070d12 55%, #050a0e 100%);
+}
+.dash > * { position: relative; z-index: 1; }
+/* keep the panels solid so the backdrop never fights the numbers */
+.dash .panel { background: var(--surface, #0e161c); }
