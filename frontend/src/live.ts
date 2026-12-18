@@ -10,7 +10,7 @@ export type Alert = {
   start: string; end: string; duration_min: number; litres_lost: number; rupees_lost: number
   status: string; explanation: string; action: string | null; sensors: string[]
 }
-export type Fault = { id: number; type: string; target: string | null; magnitude: number | null; kind: string | null }
+export type Fault = { id: number; type: string; target: string | null; magnitude: number | null; kind: string | null; start?: string; end?: string | null }
 export type Action = { id: number; ts: string; alert_id: number | null; action: string; target: string; saved_l: number }
 export type Msg = {
   quality?: Omit<QualityState, 'history'>
@@ -79,19 +79,59 @@ export const post = (path: string, body: unknown = {}) =>
 
 export const get = <T,>(path: string): Promise<T> => fetch(API + path).then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json() })
 
-/** GET `path` now and every `everyMs` (null while loading or on error). Change `path` to refetch. */
-export function usePoll<T>(path: string | null, everyMs = 5000) {
-  const [d, setD] = useState<T | null>(null)
-  useEffect(() => {
-    if (!path) return
-    let stop = false
-    const load = () => get<T>(path).then((x) => { if (!stop) setD(x) }).catch(() => { if (!stop) setD(null) })
+// ---- shared polling ------------------------------------------------------------------------
+// Every component that asks for the same path at the same interval shares one request loop, so three
+// panels showing the score make one request every 5 s, not three.
+type Entry = { data: unknown; subs: Set<() => void>; timer?: ReturnType<typeof setInterval> }
+const polls = new Map<string, Entry>()
+
+function subscribePoll(key: string, path: string, everyMs: number, cb: () => void) {
+  let e = polls.get(key)
+  if (!e) {
+    const entry: Entry = { data: null, subs: new Set() }
+    const load = () => get(path).then((x) => { entry.data = x }).catch(() => { entry.data = null })
+      .finally(() => entry.subs.forEach((f) => f()))
+    polls.set(key, entry)
     load()
-    const t = everyMs ? setInterval(load, everyMs) : undefined
-    return () => { stop = true; clearInterval(t) }
-  }, [path, everyMs])
-  return d
+    if (everyMs) entry.timer = setInterval(load, everyMs)
+    e = entry
+  }
+  e.subs.add(cb)
+  const mine = e
+  return () => {
+    mine.subs.delete(cb)
+    if (!mine.subs.size) { clearInterval(mine.timer); polls.delete(key) }
+  }
 }
+
+/** GET `path` now and every `everyMs` (null while loading or on error). Change `path` to refetch.
+ *  `group`: while the path changes within the same group (e.g. a chart window that follows the clock),
+ *  keep showing the last answer instead of flashing empty. A new group starts empty. */
+export function usePoll<T>(path: string | null, everyMs = 5000, group?: string) {
+  const key = path ? `${everyMs}|${path}` : null
+  const [, bump] = useState(0)
+  useEffect(() => {
+    if (!key || !path) return
+    return subscribePoll(key, path, everyMs, () => bump((n) => n + 1))
+  }, [key, path, everyMs])
+  const data = (key ? polls.get(key)?.data ?? null : null) as T | null
+  const [kept, setKept] = useState<{ group?: string; data: T | null }>({ data: null })
+  if (data != null && (kept.data !== data || kept.group !== group)) setKept({ group, data })
+  if (data == null && group !== undefined && kept.group === group) return kept.data
+  return data
+}
+
+// ---- simulation time -------------------------------------------------------------------------
+// Sim timestamps have no timezone ("2026-12-18T02:35:00"). Treat them as UTC everywhere so the
+// browser's own timezone never shifts a window or a label.
+export const simMs = (ts: string) => Date.parse(ts.length === 10 ? ts + 'T00:00:00Z' : ts + 'Z')
+export const simIso = (ms: number) => new Date(ms).toISOString().slice(0, 19)
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const p2 = (n: number) => String(n).padStart(2, '0')
+export const fmtHM = (ms: number) => { const d = new Date(ms); return `${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}` }
+export const fmtDay = (ms: number) => { const d = new Date(ms); return `${d.getUTCDate()} ${MON[d.getUTCMonth()]}` }
+export const fmtDayHM = (ms: number) => `${fmtDay(ms)} ${fmtHM(ms)}`
+export const isWeekend = (ms: number) => { const w = new Date(ms).getUTCDay(); return w === 0 || w === 6 }
 
 /** Subscribe to every tick (for one-off effects like packet animations). */
 export function useTick(f: Listener) {

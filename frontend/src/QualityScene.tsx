@@ -8,7 +8,7 @@ import { SceneBoundary, lowGpu } from './SceneBoundary'
 type V3 = [number, number, number]
 const METAL = '#acb7b5', BRASS = '#b89b50'
 
-function TextureLabel({ text, at, size = [2, .5], dark = false }: { text: string; at: V3; size?: [number, number]; dark?: boolean }) {
+export function TextureLabel({ text, at, size = [2, .5], dark = false }: { text: string; at: V3; size?: [number, number]; dark?: boolean }) {
   const [width, height] = size
   const texture = useMemo(() => {
     const c = document.createElement('canvas'); c.width = 768; c.height = Math.round(768 * height / width)
@@ -21,17 +21,17 @@ function TextureLabel({ text, at, size = [2, .5], dark = false }: { text: string
   return <mesh position={at} rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={size} /><meshBasicMaterial map={texture} toneMapped={false} /></mesh>
 }
 
-function Box({ at, size, color, metal = 0 }: { at: V3; size: V3; color: string; metal?: number }) {
+export function Box({ at, size, color, metal = 0 }: { at: V3; size: V3; color: string; metal?: number }) {
   return <mesh position={at} castShadow receiveShadow><boxGeometry args={size} /><meshStandardMaterial color={color} metalness={metal} roughness={metal ? .32 : .65} /></mesh>
 }
-function Cylinder({ at, r, h, color, rotate = false, metal = 0 }: { at: V3; r: number; h: number; color: string; rotate?: boolean; metal?: number }) {
+export function Cylinder({ at, r, h, color, rotate = false, metal = 0 }: { at: V3; r: number; h: number; color: string; rotate?: boolean; metal?: number }) {
   return <mesh position={at} rotation={rotate ? [0, 0, Math.PI / 2] : [0, 0, 0]} castShadow><cylinderGeometry args={[r, r, h, 24]} /><meshStandardMaterial color={color} metalness={metal} roughness={metal ? .3 : .55} /></mesh>
 }
 
 function Chip({ at }: { at: V3 }) { return <group position={at}><Box at={[0, .09, 0]} size={[.48, .15, .35]} color="#202a29" />{Array.from({ length: 5 }, (_, i) => [-1, 1].map((s) => <Box key={`${i}${s}`} at={[-.19 + i * .095, .065, s * .22]} size={[.035, .04, .13]} color={METAL} metal={.8} />))}</group> }
 
 /** Uses the locally credited models already shipped with AquaTwin. */
-function Model({ file, size }: { file: string; size: number }) {
+export function Model({ file, size }: { file: string; size: number }) {
   const { scene } = useGLTF(`/models/hw/${file}.glb`)
   const object = useMemo(() => {
     const c = scene.clone(true)
@@ -49,7 +49,7 @@ function Model({ file, size }: { file: string; size: number }) {
   return <primitive object={object} />
 }
 
-function Module({ at, title, turbidity = false }: { at: V3; title: string; turbidity?: boolean }) {
+export function Module({ at, title, turbidity = false }: { at: V3; title: string; turbidity?: boolean }) {
   return <group position={at}>
     <Box at={[0, .05, 0]} size={[2.4, .1, 1.7]} color="#27638a" />
     {[-1, 1].map((x) => [-.64, .64].map((z) => <mesh key={`${x}${z}`} position={[x, .112, z]} rotation={[-Math.PI / 2, 0, 0]}><ringGeometry args={[.045, .09, 16]} /><meshStandardMaterial color="#c8b97d" metalness={.6} roughness={.3} /></mesh>))}
@@ -67,7 +67,7 @@ function Module({ at, title, turbidity = false }: { at: V3; title: string; turbi
   </group>
 }
 
-function Lead({ points, color, running, phase = 0 }: { points: V3[]; color: string; running: boolean; phase?: number }) {
+export function Lead({ points, color, running, phase = 0 }: { points: V3[]; color: string; running: boolean; phase?: number }) {
   const key = JSON.stringify(points)
   const curve = useMemo(() => new THREE.CatmullRomCurve3((JSON.parse(key) as V3[]).map((p) => new THREE.Vector3(...p))), [key])
   const dot = useRef<THREE.Mesh>(null!); const t = useRef(phase)
@@ -82,7 +82,7 @@ function Interactive({ id, at, selected, hover, onSelect, onHover, children }: {
   </group>
 }
 
-function Solenoid({ closed, running }: { closed: boolean; running: boolean }) {
+export function Solenoid({ closed, running }: { closed: boolean; running: boolean }) {
   const stem = useRef<THREE.Group>(null!); const dots = useRef<THREE.Group>(null!); const t = useRef(0)
   useFrame((_, dt) => {
     stem.current.position.y = THREE.MathUtils.damp(stem.current.position.y, closed ? 0 : .13, 5, dt)
@@ -99,7 +99,7 @@ function Solenoid({ closed, running }: { closed: boolean; running: boolean }) {
   </group>
 }
 
-function WaterTank({ q, running }: { q: QualityState; running: boolean }) {
+export function WaterTank({ q, running }: { q: QualityState; running: boolean }) {
   const particles = useRef<THREE.Group>(null!); const t = useRef(0)
   const muddy = (q.reading.turbidity_ntu ?? 0) > q.limits.turbidity_ntu
   useFrame((_, dt) => { if (running) t.current += dt; particles.current.rotation.y = t.current * .09 })

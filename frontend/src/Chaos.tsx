@@ -1,28 +1,32 @@
 // UI5 chaos panel: break things on purpose (judges' favourite), control the clock, and see what's injected.
 // Presets follow the demo script (DEMO.md); "Custom" injects any fault from the contract.
 import { useState } from 'react'
+import { Icon, type IconName } from './Icon'
 import { post, useLive, type Network } from './live'
 
-const PRESETS: { label: string; body: object; then?: object; note: string }[] = [
-  { label: 'Burst Zone A', body: { type: 'burst', target: 'ZA' }, note: 'Big pipe break: red pipe, valve V-A closes itself' },
-  { label: 'Toilet leak Hostel B', body: { type: 'tap_left_open', target: '2', magnitude: 6 }, then: { jump_to: '02:00' }, note: 'Small leak: caught by the night check (jumps to 02:00)' },
-  { label: 'Hidden leak Canteen pipe', body: { type: 'leak', target: 'S3', magnitude: 20 }, note: 'Water balance finds the exact pipe' },
-  { label: 'Overflow Canteen tank', body: { type: 'overflow', target: '3' }, note: 'Float valve stuck: inlet closed automatically' },
-  { label: 'Stuck meter Canteen', body: { type: 'sensor_fault', target: 'C3', kind: 'flatline' }, note: 'Sensor fault, NOT a leak' },
-  { label: 'Supply cut 50%', body: { type: 'supply_cut', magnitude: 0.5 }, note: 'Shortage: try Fair supply on the dashboard' },
+const PRESETS: { label: string; icon: IconName; body: object; then?: object; note: string }[] = [
+  { label: 'Burst Zone A', icon: 'zap', body: { type: 'burst', target: 'ZA' }, note: 'Big pipe break: red pipe, valve V-A closes itself' },
+  { label: 'Toilet leak Hostel B', icon: 'drop', body: { type: 'tap_left_open', target: '2', magnitude: 6 }, then: { jump_to: '02:00' }, note: 'Small leak: caught by the night check (jumps to 02:00)' },
+  { label: 'Hidden leak Canteen pipe', icon: 'drops', body: { type: 'leak', target: 'S3', magnitude: 20 }, note: 'Water balance finds the exact pipe' },
+  { label: 'Overflow Canteen tank', icon: 'waves', body: { type: 'overflow', target: '3' }, note: 'Float valve stuck: inlet closed automatically' },
+  { label: 'Stuck meter Canteen', icon: 'gauge', body: { type: 'sensor_fault', target: 'C3', kind: 'flatline' }, note: 'Sensor fault, NOT a leak' },
+  { label: 'Supply cut 50%', icon: 'trendDown', body: { type: 'supply_cut', magnitude: 0.5 }, note: 'Shortage: try Fair supply on the dashboard' },
 ]
 const KINDS = ['leak', 'burst', 'overflow', 'tap_left_open', 'sensor_fault', 'supply_cut']
 
-export function Chaos({ net }: { net: Network | null }) {
+export function Chaos({ net, autoShut = false }: { net: Network | null; autoShut?: boolean }) {
   const m = useLive(500)
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(!autoShut)
+  // Fold away when the dashboard opens (it would cover the charts); unfold again on the 3D views.
+  const [wasShut, setWasShut] = useState(autoShut)
+  if (wasShut !== autoShut) { setWasShut(autoShut); setOpen(!autoShut) }
   const [custom, setCustom] = useState(false)
   const [f, setF] = useState({ type: 'leak', target: 'ZA', magnitude: '', kind: 'flatline', duration: '' })
   const [msg, setMsg] = useState('')
   const say = (t: string) => { setMsg(t); setTimeout(() => setMsg(''), 4000) }
   const run = async (p: (typeof PRESETS)[number]) => {
     const r = await post('/api/inject', p.body)
-    if (r.detail) return say(`⚠ ${r.detail}`)
+    if (r.detail) return say(r.detail)
     if (p.then) await post('/api/sim', p.then)
     say(`Injected: ${p.note}`)
   }
@@ -36,14 +40,14 @@ export function Chaos({ net }: { net: Network | null }) {
     if (f.duration) body.duration_min = Number(f.duration)
     if (f.type === 'sensor_fault') body.kind = f.kind
     const r = await post('/api/inject', body)
-    say(r.detail ? `⚠ ${r.detail}` : `Injected ${f.type} on ${f.target || 'supply'}`)
+    say(r.detail ? r.detail : `Injected ${f.type} on ${f.target || 'supply'}`)
   }
   return (
     <div className={`chaos-panel ${open ? '' : 'shut'}`}>
-      <h3 onClick={() => setOpen(!open)}>Scenario controls {open ? '▾' : '▸'}</h3>
+      <h3 onClick={() => setOpen(!open)}><Icon name="sliders" size={15} />Chaos panel<Icon name={open ? 'down' : 'right'} size={14} className="chev" /></h3>
       {open && <>
-        <div className="presets">{PRESETS.map((p) => <button key={p.label} title={p.note} onClick={() => run(p)}>{p.label}</button>)}</div>
-        <button className="link" onClick={() => setCustom(!custom)}>{custom ? '− custom fault' : '+ custom fault'}</button>
+        <div className="presets">{PRESETS.map((p) => <button key={p.label} title={p.note} onClick={() => run(p)}><Icon name={p.icon} size={15} />{p.label}</button>)}</div>
+        <button className="link" onClick={() => setCustom(!custom)}><Icon name={custom ? 'minus' : 'plus'} size={13} />Custom fault</button>
         {custom && (
           <div className="custom">
             <select value={f.type} onChange={(e) => setF({ ...f, type: e.target.value, target: e.target.value === 'supply_cut' ? '' : e.target.value === 'sensor_fault' ? 'B3' : e.target.value === 'leak' || e.target.value === 'burst' ? 'ZA' : '1' })}>
@@ -58,14 +62,14 @@ export function Chaos({ net }: { net: Network | null }) {
         )}
         <div className="clockctl">
           {[1, 12, 60].map((s) => <button key={s} className={m?.speed === s ? 'on' : ''} onClick={() => post('/api/sim', { speed: s })}>{s}×</button>)}
-          <button onClick={() => post('/api/sim', { paused: !m?.paused })}>{m?.paused ? '▶ Play' : '⏸ Pause'}</button>
-          <button onClick={() => post('/api/sim', { jump_to: '02:00' })}>Jump to 02:00</button>
-          <button onClick={() => post('/api/sim', { jump_to: '08:00' })}>Jump to 08:00</button>
-          <button className="danger" onClick={() => post('/api/reset')}>Reset network</button>
+          <button onClick={() => post('/api/sim', { paused: !m?.paused })}><Icon name={m?.paused ? 'play' : 'pause'} size={14} />{m?.paused ? 'Play' : 'Pause'}</button>
+          <button onClick={() => post('/api/sim', { jump_to: '02:00' })}><Icon name="moon" size={14} />02:00</button>
+          <button onClick={() => post('/api/sim', { jump_to: '08:00' })}><Icon name="sun" size={14} />08:00</button>
+          <button className="danger" onClick={() => post('/api/reset')}><Icon name="reset" size={14} />Reset</button>
         </div>
         {(m?.faults.length ?? 0) > 0 && (
           <div className="active">Active faults:{m!.faults.map((x) => (
-            <span key={x.id}>{x.type.replace(/_/g, ' ')} {x.target ? `· ${label(x.target)}` : ''}<button onClick={() => post(`/api/faults/${x.id}/clear`)} title="stop this fault">✕</button></span>))}</div>
+            <span key={x.id}>{x.type.replace(/_/g, ' ')} {x.target ? `· ${label(x.target)}` : ''}<button onClick={() => post(`/api/faults/${x.id}/clear`)} title="stop this fault" aria-label="stop this fault"><Icon name="x" size={12} /></button></span>))}</div>
         )}
         {msg && <p className="toast">{msg}</p>}
       </>}

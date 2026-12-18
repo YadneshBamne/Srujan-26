@@ -57,6 +57,11 @@ export const COLORS = {
 }
 
 /** Which pipes / buildings have an open alert (what the system has detected). */
+// ---- data journey: its row of stations is fitted to the part of the window the HUD leaves free
+export const JOURNEY_HALF_W = 15                                       // half the row's width, in world units
+/** Pixels between the left edge and the alert column. */
+export const journeyFreeW = (w: number) => Math.max(300, w - (w <= 1100 ? 284 : 344) - 24)
+
 export function alertMap(alerts: { type: string; location: string; severity: string }[]) {
   const m: Record<string, 'alert' | 'warn'> = {}
   for (const a of alerts) {

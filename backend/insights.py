@@ -91,11 +91,37 @@ class Insights:
         for p in pts:
             daily[p["ts"][:10]] += p["value"] * 60
             n[p["ts"][:10]] += 1
+        backtest = []                                    # the same test mape() scores: fit up to a week ago, predict that week
+        if len(hist) >= (14 + days) * 24:
+            bt, _, _ = self._fit(hist[:-days * 24])
+            backtest = [dict(ts=h.isoformat(), actual=round(v, 2), predicted=round(bt(h), 2)) for h, v in hist[-days * 24:]]
         return dict(key=key, hourly=pts,
                     daily=[dict(date=d, litres=round(v)) for d, v in sorted(daily.items()) if n[d] == 24],
                     next_7d_litres=round(nxt), last_7d_litres=round(last),
                     change_pct=round(100 * (nxt - last) / last, 1) if last else None,
-                    trend_pct_per_week=round(700 * slope, 1), mape_daily_pct=self.mape(key))
+                    trend_pct_per_week=round(700 * slope, 1), mape_daily_pct=self.mape(key), backtest=backtest)
+
+    # ---- minimum night flow -----------------------------------------------------
+    @staticmethod
+    def night_flow(brain):
+        """Mean use 02:00-04:00 per building (the brain's nightly record, last 7 nights), last night vs usual.
+        Water utilities watch this number: at night almost nobody uses water, so what flows is mostly loss."""
+        rows, campus = [], None
+        for b in N.BUILDINGS:
+            n = list(brain.nights[b["id"]])
+            last = n[-1] if n else None
+            usual = sorted(n[:-1])[len(n[:-1]) // 2] if len(n) >= 3 else None
+            rows.append(dict(id=b["id"], name=b["name"], last_lpm=round(last, 2) if last is not None else None,
+                             usual_lpm=round(usual, 2) if usual is not None else None,
+                             per_person_lph=round(60 * last / b["occupancy"], 2) if last is not None else None,
+                             nights=[round(x, 2) for x in n]))
+        k = min((len(r["nights"]) for r in rows), default=0)
+        if k:
+            series = [round(sum(r["nights"][-k:][j] for r in rows), 2) for j in range(k)]
+            usual = sorted(series[:-1])[len(series[:-1]) // 2] if k >= 3 else None
+            campus = dict(last_lpm=series[-1], usual_lpm=usual, nights=series,
+                          change_pct=round(100 * (series[-1] / usual - 1), 1) if usual else None)
+        return dict(campus=campus, buildings=rows)
 
     def mape(self, key="campus", days=7):
         """Backtest: fit on data up to a week ago, forecast that week, compare daily totals (%)."""
@@ -286,8 +312,8 @@ class Insights:
         total = sum(last.values())
         if total:
             big = max(last, key=last.get)
-            add("fixtures", 3, f"{BLD[big]['name']} uses {100 * last[big] / total:.0f}% of campus water "
-                f"({last[big] / 1000:.1f} kL/day). Low-flow taps and aerators (~20% less) would save "
+            add("fixtures", 3, f"{BLD[big]['name']} used {100 * last[big] / total:.0f}% of campus water in the last 24 h "
+                f"({last[big] / 1000:.1f} kL). Low-flow taps and aerators (~20% less) would save "
                 f"{0.2 * last[big] / 1000 * 30:.0f} kL a month.", big, 0.2 * last[big])
 
         m0 = self.hourly["M0"][-7 * 24:]

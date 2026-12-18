@@ -208,6 +208,80 @@ class Twin:
         self.writer.q.put(("actions", [dict(act)]))
         return act
 
+    def nrw(self):
+        """Non-revenue water over the last 24 h in memory: water pumped in that was neither used at a tap
+        nor is still sitting in a tank. Covers every pipe (trunk, zones, service pipes) and tank overflow."""
+        bids = [b["id"] for b in N.BUILDINGS]
+        # A meter the brain has flagged as faulty can't be trusted: count that building from its inlet meter
+        # instead (so its own pipe and tank count as balanced) rather than turn a stuck meter into "lost water".
+        bad = set()
+        for a in self.brain.open.values():
+            if a["type"] == "sensor_fault":
+                bad |= {a["location"], *a.get("sensors", [])} & set(N.SENSOR_BY_ID)
+        main = "M0" if "M0" not in bad else None
+        need = ([main] if main else ["Z1", "Z2"]) + ["B" + i for i in bids] + \
+               [k for i in bids for k in ("C" + i, "L" + i) if k not in bad]
+        rows = [(ts, r) for ts, r in list(self.recent) if all(r.get(k) is not None for k in need)]
+        if len(rows) < 2:
+            return dict(hours=0, input_l=0, used_l=0, storage_l=0, nrw_l=0, nrw_pct=None, now_lpm=None, hourly=[],
+                        excluded=sorted(bad))
+        dt, tank = N.DT_MIN, {b["id"]: b["tank_l"] for b in N.BUILDINGS}
+        inp = used = store = 0.0
+        hourly, now = {}, 0.0
+
+        def building(i, r0, r1):
+            """(used, stored) litres this tick for building i, from whichever of its meters are trusted."""
+            c_ok, l_ok = "C" + i not in bad, "L" + i not in bad
+            ds = (r1["L" + i] - r0["L" + i]) / 100 * tank[i] if l_ok else None
+            if c_ok and l_ok:
+                return r1["C" + i] * dt, ds
+            inlet = r1["B" + i] * dt
+            return (inlet - ds, ds) if l_ok else (r1["C" + i] * dt, inlet - r1["C" + i] * dt) if c_ok else (inlet, 0.0)
+
+        for (_, r0), (ts, r1) in zip(rows, rows[1:]):
+            i_ = (r1["M0"] if main else r1["Z1"] + r1["Z2"]) * dt
+            parts = [building(i, r0, r1) for i in bids]
+            u_ = sum(p[0] for p in parts)
+            s_ = sum(p[1] for p in parts)
+            inp, used, store = inp + i_, used + u_, store + s_
+            h = ts.replace(minute=0).isoformat()
+            hourly.setdefault(h, []).append((i_ - u_ - s_) / dt)
+        tail = [v for vs in list(hourly.values())[-2:] for v in vs][-12:]     # last hour: tank-level noise cancels out
+        now = max(0.0, sum(tail) / len(tail)) if tail else 0.0
+        lost = max(0.0, inp - used - store)
+        return dict(hours=round((rows[-1][0] - rows[0][0]).total_seconds() / 3600, 1), input_l=round(inp),
+                    used_l=round(used), storage_l=round(store), nrw_l=round(lost),
+                    nrw_pct=round(100 * lost / inp, 1) if inp > 0 else None, now_lpm=round(now, 1),
+                    rupees_per_day=round(lost / 1000 * TARIFF_PER_KL * 24 / max(1.0, (rows[-1][0] - rows[0][0]).total_seconds() / 3600), 2),
+                    hourly=[dict(ts=h, lpm=round(max(0.0, sum(v) / len(v)), 1)) for h, v in hourly.items()],
+                    excluded=sorted(bad))
+
+    @staticmethod
+    def project_supply(base, limit, hours=24):
+        """What-if for a supply shortage: run copies of the simulator for `hours` with no limit, with the limit
+        and nearest-first delivery, and with the limit shared fairly. Same random demand in all three runs.
+        Returns each building's water used as a share of what it would use with no limit."""
+        # Only the shortage is under test: drop other faults and reopen valves, so a burst or an overflow
+        # earlier in the demo doesn't decide which building looks worst served.
+        base.active = [f for f in base.active if f["type"] == "supply_cut"]
+        base.valves = {v: "OPEN" for v in base.valves}
+        base.pump_on = True
+
+        def run(lim, fair):
+            s = copy.deepcopy(base)
+            s.supply_limit, s.fair = lim, fair
+            tot = {b["id"]: 0.0 for b in N.BUILDINGS}
+            for _ in range(hours * 60 // N.DT_MIN):
+                _, r = s.step()
+                for i in tot:
+                    tot[i] += r["C" + i] or 0.0
+            return tot
+        ref, unfair, fair = run(None, False), run(limit, False), run(limit, True)
+
+        def share(t):
+            return {i: round(min(1.0, t[i] / ref[i]), 3) if ref[i] > 0 else None for i in ref}
+        return dict(limit=limit, hours=hours, unfair=share(unfair), fair=share(fair))
+
     def history(self, ids, frm, to):
         """Readings for `ids` between frm..to (ISO). From memory when the window is in the last 24 h, else the DB."""
         snap = list(self.recent)                           # one C-level copy: safe while the twin keeps ticking
@@ -451,6 +525,27 @@ async def scores():
 @app.get("/api/supply")
 async def get_supply():
     return twin.supply()
+
+
+@app.get("/api/supply/compare")
+async def supply_compare(limit: float = 0.6, hours: int = 24):
+    """Projected share of normal use per building over the next `hours`, without and with fair sharing."""
+    if not 0.2 <= limit <= 1.5:
+        raise HTTPException(400, "limit must be 0.2-1.5 (share of average demand)")
+    base = copy.deepcopy(twin.sim)                     # snapshot here, between ticks; simulate off the event loop
+    return await asyncio.to_thread(Twin.project_supply, base, limit, max(1, min(hours, 48)))
+
+
+@app.get("/api/nrw")
+async def nrw():
+    """Non-revenue water, last 24 h: {input_l, used_l, storage_l, nrw_l, nrw_pct, now_lpm, rupees_per_day, hourly}."""
+    return twin.nrw()
+
+
+@app.get("/api/nightflow")
+async def nightflow():
+    """Minimum night flow (02:00-04:00 mean use) per building and campus: last night vs the usual night."""
+    return twin.ins.night_flow(twin.brain)
 
 
 @app.post("/api/supply")

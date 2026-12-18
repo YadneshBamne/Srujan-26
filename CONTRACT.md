@@ -91,11 +91,14 @@ After a `jump_to`, one message carries every alert and action raised during the 
 | POST | `/api/sim` `{speed, paused, jump_to}` | speed 0.5–120 ticks/s (default 12). `jump_to` "HH:MM" fast-forwards with the brain watching every tick |
 | POST | `/api/reset` | Back to the clean state at the end of the history; wipes live rows, alerts, actions and faults |
 | GET | `/api/score` | Latest benchmark run (404 until `benchmark.py` has run) |
-| GET | `/api/forecast?building=campus\|1..6` | 7-day hourly forecast with band (`hourly[{ts,value,lo,hi}]` L/min), `daily[{date,litres}]`, `next_7d_litres`, `change_pct`, `trend_pct_per_week`, `mape_daily_pct` |
+| GET | `/api/forecast?building=campus\|1..6` | 7-day hourly forecast with band (`hourly[{ts,value,lo,hi}]` L/min), `daily[{date,litres}]`, `next_7d_litres`, `change_pct`, `trend_pct_per_week`, `mape_daily_pct`, `backtest[{ts,actual,predicted}]` (last 7 days, forecast made a week earlier) |
 | GET | `/api/recommendations` | `[{kind, priority, building, text, litres_per_day, rupees_per_month}]`, most urgent first. Kinds: burst, leak, overflow, night_flow, waste, tank_low, sensor, fair_supply, fixtures, tank_schedule, night_use |
 | GET | `/api/patterns?days=30` | Historical consumption analysis: `campus` (avg/day, weekday vs weekend, busiest day, week trend), `buildings[]` (per day, weekday/weekend, peak hour, litres per person vs norm, 02–04 h share, week trend, 24 h profile), `daily[]` (litres per building per day), `findings[]` (plain-English takeaways) |
 | GET | `/api/scores` | Water saving score: `{campus, buildings: {id: {name, score, lpcd, norm_lpcd, reasons}}}` |
 | GET/POST | `/api/supply` `{limit, fair}` | `limit` = share of campus average demand (0.2–1.5, `null` = no limit); `fair` = share the shortage by need. Returns `{limit, fair, index: {building: served ÷ normal over 24 h}}` |
+| GET | `/api/supply/compare?limit=0.6&hours=48` | What-if: each building's water used ÷ its use with no limit, simulated for `hours` both ways → `{limit, hours, unfair: {building: share}, fair: {building: share}}` |
+| GET | `/api/nrw` | Non-revenue water, last 24 h: pumped in − used at taps − change in tank storage → `{input_l, used_l, storage_l, nrw_l, nrw_pct, now_lpm, rupees_per_day, hourly[{ts, lpm}]}` |
+| GET | `/api/nightflow` | Mean use 02:00–04:00, last 7 nights → `{campus: {last_lpm, usual_lpm, change_pct, nights}, buildings: [{id, name, last_lpm, usual_lpm, per_person_lph, nights}]}` |
 
 Errors: 400 for bad input, 404 for unknown ids. Interactive docs: `http://127.0.0.1:8000/docs`.
 

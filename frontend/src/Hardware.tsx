@@ -1,18 +1,20 @@
 // View 2: inside one sensor box (PRD §8.7.2–8.7.3). Every part is drawn in code (no model files) and moves
 // with the live readings of the node the user clicked: turbine = flow, needle = pressure, sound rings = level,
 // relay + valve = valve state, LED blink + wire pulses = each packet sent.
-import { ContactShadows, Html, RoundedBox, useGLTF } from '@react-three/drei'
+import { RoundedBox, useGLTF } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
 import type { CameraControls } from '@react-three/drei'
-import { createContext, Suspense, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import * as THREE from 'three'
-import { SceneBoundary, lowGpu } from './SceneBoundary'
+import { SceneBoundary } from './SceneBoundary'
+import { Box, Cylinder, Model, Solenoid } from './QualityScene'
 import { COLORS, type Node, type V3 } from './layout'
 import { live, useLive } from './live'
+import { DEVICE_INFO } from './qualityTypes'
 
-const val = (id?: string) => (id ? live.msg?.readings[id] ?? 0 : 0) || 0
+export const val = (id?: string) => (id ? live.msg?.readings[id] ?? 0 : 0) || 0
 const PIPE_Z = -2.6
-const PIPE_Y = 0.9
+const PIPE_Y = 0.6
 
 function canvasTex(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void) {
   const cv = document.createElement('canvas')
@@ -24,60 +26,58 @@ function canvasTex(w: number, h: number, draw: (c: CanvasRenderingContext2D) => 
 }
 
 // ---- selection state shared between the 3D scene and the 2D panel (hover, click-to-focus, tour, exploded view)
-const hw = { sel: null as string | null, hover: null as string | null, explode: false, home: 0 }
+const hw = { sel: null as string | null, hover: null as string | null }
 let snap = { ...hw }
 const subs = new Set<() => void>()
-function setHw(p: Partial<typeof hw>) { Object.assign(hw, p); snap = { ...hw }; subs.forEach((f) => f()) }
-const useHw = () => useSyncExternalStore((cb) => { subs.add(cb); return () => { subs.delete(cb) } }, () => snap)
+export function setHw(p: Partial<typeof hw>) { Object.assign(hw, p); snap = { ...hw }; subs.forEach((f) => f()) }
+export const useHw = () => useSyncExternalStore((cb) => { subs.add(cb); return () => { subs.delete(cb) } }, () => snap)
 
 type PartInfo = { id: string; title: string; color: string; at: V3; text: string; how: string; pin: string; live: (n: Node) => string; level?: boolean }
 const f1 = (x: number) => x.toFixed(1)
 const PARTS: PartInfo[] = [
-  { id: 'esp32', title: 'ESP32 · the brain', color: COLORS.water, at: [0, 0.3, 0.4],
+  { id: 'esp32', title: 'ESP32 · the brain', color: COLORS.water, at: [-1.5, 0.3, 1.1],
     text: 'A tiny Wi-Fi computer. It reads every sensor, decides, and sends one packet to the cloud every tick.',
     how: 'Reads GPIO 27/34/5/18, drives GPIO 26 (valve relay), publishes JSON over Wi-Fi. Blue LED blinks per packet.', pin: 'USB 5 V · 3V3 out',
     live: (n) => `last packet ${n.flow} · tick ${live.tick}` },
-  { id: 'oled', title: 'Screen · SSD1306', color: COLORS.i2c, at: [-0.8, 0.2, 3.6],
+  { id: 'oled', title: 'Screen · SSD1306', color: COLORS.i2c, at: [-5, 0.2, 2.5],
     text: 'A 0.96″ OLED that shows the readings on site, so a plumber can read the box without a phone.',
     how: 'Talks I2C (2 wires) to the ESP32; the picture is redrawn every tick.', pin: 'SDA 21 · SCL 22',
     live: (n) => `${f1(val(n.flow))} L/min · ${val(n.pressure).toFixed(2)} bar` },
-  { id: 'flow', title: 'Flow sensor · YF-S201', color: COLORS.signal, at: [-5, 0.9, -2.6],
+  { id: 'flow', title: 'Flow sensor · YF-S201', color: COLORS.signal, at: [-5, 0.6, -2.6],
     text: 'A little wheel spins with the water. Every turn sends one electrical pulse. Faster wheel = more flow.',
     how: 'Hall sensor counts pulses; L/min = pulses per second ÷ 7.5. Leaks show up as flow that nobody used.', pin: 'Signal GPIO 27',
     live: (n) => `${f1(val(n.flow))} L/min` },
-  { id: 'pressure', title: 'Pressure sensor', color: COLORS.analog, at: [-1.8, 1.8, -2.6],
+  { id: 'pressure', title: 'Pressure sensor', color: COLORS.analog, at: [-1.8, 1, -2.6],
     text: 'Measures how hard the water pushes on the pipe. A sudden drop usually means a burst.',
     how: '0.5–4.5 V analogue signal read on an ADC1 pin (ADC2 stops working while Wi-Fi is on).', pin: 'Signal GPIO 34',
     live: (n) => `${val(n.pressure).toFixed(2)} bar` },
-  { id: 'valve', title: 'Water valve · solenoid', color: COLORS.power, at: [3, 1.5, -2.6],
+  { id: 'valve', title: 'Water valve · solenoid', color: COLORS.power, at: [3, 0.8, -2.6],
     text: 'An electric tap. When the brain spots a burst it shuts this valve by itself, in seconds.',
     how: '12 V coil: powered = open, unpowered = closed (normally closed type). The relay switches the 12 V.', pin: 'via relay · GPIO 26',
     live: (n) => (n.valve ? live.msg?.valves[n.valve] : live.msg?.pump) ?? '–' },
-  { id: 'relay', title: 'Relay module', color: COLORS.i2c, at: [4.4, 0.4, 1.9],
+  { id: 'relay', title: 'Relay module', color: COLORS.i2c, at: [4.4, 0.3, 2.2],
     text: 'The ESP32 only makes 3.3 V, too weak for a valve. The relay is a switch the ESP32 flips to feed the valve 12 V.',
     how: 'GPIO 26 high → coil clicks → 12 V reaches the valve. LED: green = open, red = closed.', pin: 'IN GPIO 26',
     live: (n) => ((n.valve ? live.msg?.valves[n.valve] : live.msg?.pump) === 'CLOSED' || live.msg?.pump === 'OFF' ? 'valve CLOSED' : 'valve OPEN') },
-  { id: 'level', title: 'Level sensor · JSN-SR04T', color: COLORS.i2c, at: [7, 1.8, 0.6], level: true,
+  { id: 'level', title: 'Level sensor · JSN-SR04T', color: COLORS.i2c, at: [7, 1.5, 0.6], level: true,
     text: 'Sends a sound pulse down onto the water and times the echo. Longer echo = emptier tank.',
     how: 'Waterproof ultrasonic probe. distance = echo time × 343 m/s ÷ 2. ECHO is 5 V, so a divider drops it to 3.3 V.', pin: 'TRIG 5 · ECHO 18',
     live: (n) => `${val(n.level).toFixed(0)} % full` },
 ]
-const info = (id: string) => PARTS.find((p) => p.id === id)!
+const qd = (id: string, key: string, color: string, readout: () => string): PartInfo => ({ id, title: DEVICE_INFO[key].title, pin: DEVICE_INFO[key].pin, text: DEVICE_INFO[key].text, how: '', color, at: [0, 0, 0], live: readout })
+const qr = () => live.msg?.quality?.reading
+PARTS.push(
+  qd('tds', 'tds', COLORS.analog, () => `${qr()?.tds_ppm ?? '–'} ppm`),
+  qd('turbidity', 'turbidity', COLORS.analog, () => `${qr()?.turbidity_ntu ?? '–'} NTU`),
+  qd('temperature', 'temperature', COLORS.signal, () => `${qr()?.temperature_c ?? '–'} °C`),
+  qd('qvalve', 'valve', COLORS.power, () => live.msg?.quality?.valve ?? '–'),
+  qd('qrelay', 'relay', COLORS.i2c, () => `valve ${live.msg?.quality?.valve ?? '–'}`),
+)
 
-const ActiveCtx = createContext(false)
+export const info = (id: string) => PARTS.find((p) => p.id === id)!
 
-function Callout({ at, id }: { at: V3; id: string }) {
-  const active = useContext(ActiveCtx)
-  const { color, title, text } = info(id)
-  return (
-    <Html position={at} distanceFactor={12} zIndexRange={[10, 0]}>
-      <div className={`callout ${active ? 'open' : ''}`}><i style={{ background: color }} /><div><b>{title}</b>{active && <span>{text}</span>}</div></div>
-    </Html>
-  )
-}
-
-/** Wraps one part: hover glow box, click to focus, and the exploded-view lift. */
-function Part({ id, lift = [0, 0, 0], children }: { id: string; lift?: V3; children: React.ReactNode }) {
+/** Wraps one part: hover glow box and click to focus. */
+export function Part({ id, children }: { id: string; children: React.ReactNode }) {
   const s = useHw()
   const g = useRef<THREE.Group>(null!)
   const inner = useRef<THREE.Group>(null!)
@@ -86,12 +86,11 @@ function Part({ id, lift = [0, 0, 0], children }: { id: string; lift?: V3; child
   const tmp = useMemo(() => new THREE.Vector3(), [])
   const b3 = useMemo(() => new THREE.Box3(), [])
   const edges = useMemo(() => new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)), [])
-  useFrame((_, dt) => {
-    g.current.position.lerp(tmp.set(...lift).multiplyScalar(s.explode ? 1 : 0), Math.min(1, dt * 5))
+  useFrame(() => {
     box.current.visible = active
     if (active) {
       b3.setFromObject(inner.current)
-      b3.getCenter(tmp); g.current.worldToLocal(tmp)
+      b3.getCenter(tmp)
       box.current.position.copy(tmp)
       b3.getSize(box.current.scale).addScalar(0.12)
     }
@@ -103,7 +102,7 @@ function Part({ id, lift = [0, 0, 0], children }: { id: string; lift?: V3; child
         onPointerOver={(e) => { e.stopPropagation(); setHw({ hover: id }); document.body.style.cursor = 'pointer' }}
         onPointerOut={() => { setHw({ hover: hw.hover === id ? null : hw.hover }); document.body.style.cursor = '' }}
         onClick={(e) => { e.stopPropagation(); setHw({ sel: hw.sel === id ? null : id }) }}>
-        <ActiveCtx.Provider value={active}>{children}</ActiveCtx.Provider>
+        {children}
       </group>
       <lineSegments ref={box} geometry={edges} visible={false}><lineBasicMaterial color={col} toneMapped={false} /></lineSegments>
     </group>
@@ -160,61 +159,34 @@ function GlbBody({ url, size, rot, flat, anchor, onAnchor }: { url: string; size
 /** Draws /models/hw/<file>.glb scaled so its longest side is `size`, sitting on y=0; else `fallback`. */
 const FLIP: V3 = [Math.PI, 0, 0]
 const NO_ROT: V3 = [0, 0, 0]   // a stable default: a fresh [] each render would rebuild the model every frame
-function Fitted({ file, size, rot = NO_ROT, flat, anchor, onAnchor, fallback }: { file: string; size: number; rot?: V3; flat?: boolean; anchor?: string; onAnchor?: (a: Anchor) => void; fallback: React.ReactNode }) {
+export function Fitted({ file, size, rot = NO_ROT, flat, anchor, onAnchor, fallback }: { file: string; size: number; rot?: V3; flat?: boolean; anchor?: string; onAnchor?: (a: Anchor) => void; fallback: React.ReactNode }) {
   const url = `/models/hw/${file}.glb`
   const ok = useFileExists(url)
   return ok ? <SceneBoundary fallback={fallback}><Suspense fallback={fallback}><GlbBody url={url} size={size} rot={rot} flat={flat} anchor={anchor} onAnchor={onAnchor} /></Suspense></SceneBoundary> : <>{fallback}</>
 }
 
 /** H1 ESP32 DevKit V1: the brain of the box. LED blinks on every packet sent. */
-function Esp32() {
+export function Esp32({ at = [-1.5, 0, 1.1] }: { at?: V3 }) {
   const led = useRef<THREE.MeshStandardMaterial>(null!)
   const glow = useRef<THREE.PointLight>(null!)
   const seen = useRef(0)
-  const silk = useMemo(() => canvasTex(512, 280, (c) => {
-    c.fillStyle = '#15181c'; c.fillRect(0, 0, 512, 280)
-    c.strokeStyle = '#2b3138'; c.lineWidth = 2
-    for (let i = 0; i < 9; i++) { c.beginPath(); c.moveTo(20, 30 + i * 28); c.lineTo(180 + (i % 3) * 40, 30 + i * 28); c.stroke() }
-    c.fillStyle = '#e8e8e8'; c.font = 'bold 30px Consolas'; c.fillText('ESP32 DEVKIT V1', 40, 160)
-    c.font = '18px Consolas'; c.fillText('GPIO27  GPIO34  GPIO5  GPIO18  GPIO26', 30, 210); c.fillText('3V3   GND   VIN   EN   BOOT', 30, 240)
-  }), [])
-  const can = useMemo(() => canvasTex(256, 256, (c) => {
-    c.fillStyle = '#c9ced4'; c.fillRect(0, 0, 256, 256); c.fillStyle = '#333'; c.font = 'bold 26px Arial'
-    c.fillText('ESP32-WROOM', 30, 120); c.font = '18px Arial'; c.fillText('Wi-Fi · BT · 240 MHz', 40, 160)
-  }), [])
   useFrame((_, dt) => {
-    if (live.tick !== seen.current) { seen.current = live.tick; if (led.current) led.current.emissiveIntensity = 4; glow.current.intensity = 6 }
-    if (led.current) led.current.emissiveIntensity = Math.max(0.1, led.current.emissiveIntensity - dt * 10)
+    if (live.tick !== seen.current) { seen.current = live.tick; led.current.emissiveIntensity = 4; glow.current.intensity = 6 }
+    led.current.emissiveIntensity = Math.max(0.1, led.current.emissiveIntensity - dt * 10)
     glow.current.intensity = Math.max(0, glow.current.intensity - dt * 14)
   })
-  const pins = Array.from({ length: 15 }, (_, i) => -2.3 + i * 0.33)
-  const procedural = (
-    <group position={[0, 0.12, 0]}>
-      <RoundedBox args={[5.4, 0.12, 2.8]} radius={0.05} castShadow receiveShadow><meshPhysicalMaterial map={silk} roughness={0.45} clearcoat={0.6} clearcoatRoughness={0.3} /></RoundedBox>
-      <mesh position={[1.35, 0.22, 0]} castShadow><boxGeometry args={[2.1, 0.3, 1.8]} /><meshStandardMaterial map={can} metalness={0.7} roughness={0.3} /></mesh>
-      <mesh position={[2.55, 0.08, 0]}><boxGeometry args={[0.35, 0.03, 1.7]} /><meshStandardMaterial color="#c79a3c" metalness={0.8} /></mesh>
-      <mesh position={[-2.75, 0.15, 0]} castShadow><boxGeometry args={[0.4, 0.22, 0.75]} /><meshStandardMaterial color="#b9bfc6" metalness={0.9} roughness={0.2} /></mesh>
-      {[-1.25, 1.25].map((z) => (
-        <group key={z}>
-          <mesh position={[0, -0.25, z]}><boxGeometry args={[5, 0.28, 0.25]} /><meshStandardMaterial color="#111" /></mesh>
-          {pins.map((x) => <mesh key={x} position={[x, 0.12, z]}><boxGeometry args={[0.07, 0.25, 0.07]} /><meshStandardMaterial color="#d4a73c" metalness={0.9} /></mesh>)}
-        </group>
-      ))}
-      {[-1.9, -1.4].map((x) => <mesh key={x} position={[x, 0.1, -0.75]}><boxGeometry args={[0.3, 0.1, 0.2]} /><meshStandardMaterial color="#222" /></mesh>)}
-      <mesh position={[-1.7, 0.1, 0.7]}><boxGeometry args={[0.15, 0.06, 0.1]} /><meshStandardMaterial ref={led} color="#3D9BFF" emissive="#3D9BFF" toneMapped={false} /></mesh>
-    </group>
-  )
   return (
-    <group position={[0, 0, 0.4]}>
-      <Fitted file="esp32" size={5.6} flat fallback={procedural} />
-      <pointLight ref={glow} position={[-1.7, 0.9, 0.7]} color="#3D9BFF" distance={4} intensity={0} />
-      <Callout at={[1.4, 0.9, 0.3]} id="esp32" />
+    <group position={at}>
+      <SceneBoundary fallback={<Box at={[0, 0.1, 0]} size={[3, 0.15, 1.5]} color="#2d4035" />}><Suspense fallback={null}><Model file="esp32" size={3.8} /></Suspense></SceneBoundary>
+      <mesh position={[-1.35, 0.25, 0.1]}><sphereGeometry args={[0.06, 12, 12]} /><meshStandardMaterial ref={led} color="#3D9BFF" emissive="#3D9BFF" toneMapped={false} /></mesh>
+      <pointLight ref={glow} position={[-1.35, 0.9, 0.1]} color="#3D9BFF" distance={4} intensity={0} />
     </group>
   )
 }
 
+
 /** The little water pipe through the box: flow sensor → pressure tee → solenoid valve. Dots = water. */
-function MiniPipe({ node }: { node: Node }) {
+export function MiniPipe({ node }: { node: Node }) {
   const dots = useRef<THREE.InstancedMesh>(null!)
   const phase = useRef(0)
   const m4 = useMemo(() => new THREE.Matrix4(), [])
@@ -266,7 +238,7 @@ function Stub({ from, to, color }: { from: V3; to: V3; color: string }) {
 }
 
 /** H2 YF-S201: clear cutaway body so you can see the turbine; each turn = a pulse on the yellow wire. */
-function FlowSensor({ node }: { node: Node }) {
+export function FlowSensor({ node }: { node: Node }) {
   const turbine = useRef<THREE.Group>(null!)
   const sticker = useMemo(() => canvasTex(512, 256, (c) => {
     c.fillStyle = '#eceae2'; c.fillRect(0, 0, 512, 256); c.fillStyle = '#17212b'
@@ -298,13 +270,12 @@ function FlowSensor({ node }: { node: Node }) {
       <Stub from={[0.3, 1.2, 0]} to={[1.1, 1.4, -0.6]} color="#d94a4a" />
       <Stub from={[0.38, 1.2, 0]} to={[1.2, 1.35, -0.7]} color="#222" />
       <Stub from={[0.46, 1.2, 0]} to={[1.3, 1.3, -0.8]} color={COLORS.signal} />
-      <Callout at={[-1.6, 1.9, 0]} id="flow" />
     </group>
   )
 }
 
 /** H4 pressure transducer on a brass tee, with a dial gauge whose needle drops on a burst. */
-function PressureSensor({ node }: { node: Node }) {
+export function PressureSensor({ node }: { node: Node }) {
   const needle = useRef<THREE.Group>(null!)
   const face = useMemo(() => canvasTex(512, 512, (c) => {
     c.fillStyle = '#fbfbf8'; c.beginPath(); c.arc(256, 256, 250, 0, Math.PI * 2); c.fill()
@@ -346,70 +317,37 @@ function PressureSensor({ node }: { node: Node }) {
         <mesh position={[0, 0, 0.07]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.07, 0.07, 0.05, 16]} /><Steel /></mesh>
         <mesh position={[0, 0, 0.1]}><circleGeometry args={[0.84, 48]} /><meshPhysicalMaterial color="#ffffff" transparent opacity={0.1} roughness={0} clearcoat={1} depthWrite={false} /></mesh>
       </group>
-      <Callout at={[-0.9, 2.6, 0]} id="pressure" />
     </group>
   )
 }
 
-/** H6 normally-closed 12 V solenoid valve: brass body, coil on top, plunger visible in a glass dome. */
-function Valve({ node }: { node: Node }) {
-  const plunger = useRef<THREE.Mesh>(null!)
-  const ring = useRef<THREE.MeshStandardMaterial>(null!)
-  const tag = useMemo(() => canvasTex(256, 128, (c) => {
-    c.fillStyle = '#15181c'; c.fillRect(0, 0, 256, 128); c.fillStyle = '#e8e8e8'; c.font = 'bold 40px Arial'; c.textAlign = 'center'
-    c.fillText('12V DC', 128, 56); c.font = '28px Arial'; c.fillText('N/C  3W', 128, 100)
-  }), [])
-  useFrame((_, dt) => {
-    const closed = node.valve ? live.msg?.valves[node.valve] === 'CLOSED' : live.msg?.pump === 'OFF'
-    plunger.current.position.y += ((closed ? 1.58 : 1.82) - plunger.current.position.y) * Math.min(1, dt * 8)
-    ring.current.color.set(closed ? COLORS.alert : COLORS.ok)
-    ring.current.emissive.set(closed ? COLORS.alert : COLORS.ok)
-  })
-  return (
-    <group position={[3, PIPE_Y, PIPE_Z]}>
-      <RoundedBox args={[1.2, 0.8, 0.95]} radius={0.28} castShadow><Brass /></RoundedBox>
-      <Fitting x={-0.85} r={0.4} len={0.3} hex /><Fitting x={0.85} r={0.4} len={0.3} hex />
-      <Fitting x={-1.2} r={0.3} len={0.4} /><Fitting x={1.2} r={0.3} len={0.4} />
-      <Threads x={-1.2} r={0.3} n={3} /><Threads x={1.2} r={0.3} n={3} />
-      <mesh position={[0, 0.55, 0]} castShadow><cylinderGeometry args={[0.3, 0.34, 0.35, 6]} /><Brass /></mesh>
-      <mesh position={[0.3, 0.42, 0.34]} rotation={[0, 0, -Math.PI / 2]}><coneGeometry args={[0.1, 0.24, 12]} /><meshStandardMaterial color="#8a6a22" metalness={0.8} roughness={0.4} /></mesh>
-      <mesh position={[0, 1.02, 0]} castShadow><cylinderGeometry args={[0.5, 0.5, 0.82, 36]} /><meshStandardMaterial color="#14171b" roughness={0.45} metalness={0.2} /></mesh>
-      <mesh position={[0, 1.43, 0]} rotation={[Math.PI / 2, 0, 0]}><torusGeometry args={[0.5, 0.05, 10, 36]} /><meshStandardMaterial ref={ring} color={COLORS.ok} emissive={COLORS.ok} emissiveIntensity={1.4} toneMapped={false} /></mesh>
-      <mesh position={[0, 1.02, 0.505]}><planeGeometry args={[0.62, 0.31]} /><meshBasicMaterial map={tag} /></mesh>
-      <mesh position={[0, 1.72, 0]}><cylinderGeometry args={[0.22, 0.22, 0.58, 20, 1, true]} /><Glass /></mesh>
-      <mesh position={[0, 2.02, 0]}><cylinderGeometry args={[0.24, 0.24, 0.06, 20]} /><Steel /></mesh>
-      <mesh ref={plunger} position={[0, 1.82, 0]}><cylinderGeometry args={[0.1, 0.1, 0.36, 16]} /><Steel /></mesh>
-      {[-0.12, 0.12].map((x) => <mesh key={x} position={[x, 0.92, 0.55]}><boxGeometry args={[0.06, 0.2, 0.03]} /><Brass /></mesh>)}
-      <Callout at={[0.9, 2.2, 0]} id="valve" />
-    </group>
-  )
+/** H6 normally-closed 12 V solenoid valve (same model as the water-quality station). */
+export function Valve({ node }: { node: Node }) {
+  const m = useLive(400)
+  const closed = node.valve ? m?.valves[node.valve] === 'CLOSED' : m?.pump === 'OFF'
+  return <group position={[3, 0.25, PIPE_Z]}><Solenoid closed={closed} running /></group>
 }
+
 
 /** H5 relay: green LED = valve open, red = closed. */
-function Relay({ node }: { node: Node }) {
+export function Relay({ node, at = [4.4, 0, 2.2], closedNow }: { node: Node; at?: V3; closedNow?: () => boolean }) {
   const relayLed = useRef<THREE.MeshStandardMaterial>(null!)
   useFrame(() => {
-    const closed = node.valve ? live.msg?.valves[node.valve] === 'CLOSED' : live.msg?.pump === 'OFF'
+    const closed = closedNow ? closedNow() : node.valve ? live.msg?.valves[node.valve] === 'CLOSED' : live.msg?.pump === 'OFF'
     relayLed.current.color.set(closed ? COLORS.alert : COLORS.ok)
     relayLed.current.emissive.set(closed ? COLORS.alert : COLORS.ok)
   })
-  const board = (
-    <group>
-      <mesh castShadow><boxGeometry args={[1.6, 0.1, 1]} /><meshStandardMaterial color="#1f5fa8" roughness={0.5} /></mesh>
-      <mesh position={[-0.2, 0.38, 0]} castShadow><boxGeometry args={[0.8, 0.65, 0.75]} /><meshStandardMaterial color="#2c7be5" roughness={0.4} /></mesh>
-    </group>
-  )
   return (
-    <group position={[4.4, 0.1, 1.9]}>
-      <Fitted file="relay" size={1.8} fallback={board} />
-      <mesh position={[0.6, 0.18, 0.3]}><sphereGeometry args={[0.07]} /><meshStandardMaterial ref={relayLed} color={COLORS.ok} emissive={COLORS.ok} emissiveIntensity={2} toneMapped={false} /></mesh>
-      <Callout at={[0.6, 0.9, 0.2]} id="relay" />
+    <group position={at}>
+      <SceneBoundary fallback={<Box at={[0, 0.1, 0]} size={[2.4, 0.2, 1.4]} color="#2c7be5" />}><Suspense fallback={null}><Model file="relay" size={2.4} /></Suspense></SceneBoundary>
+      <mesh position={[0.8, 0.26, 0.4]}><sphereGeometry args={[0.07]} /><meshStandardMaterial ref={relayLed} color={COLORS.ok} emissive={COLORS.ok} emissiveIntensity={2} toneMapped={false} /></mesh>
     </group>
   )
 }
 
+
 /** H3 JSN-SR04T over a glass tank: sound rings go down and back; the water height is the live level. */
-function LevelSensor({ node }: { node: Node }) {
+export function LevelSensor({ node }: { node: Node }) {
   const water = useRef<THREE.Mesh>(null!)
   const rings = useRef<THREE.Group>(null!)
   useFrame(({ clock }) => {
@@ -436,102 +374,98 @@ function LevelSensor({ node }: { node: Node }) {
         ))}
       </group>
       <mesh position={[-1.6, 0.1, 1.2]}><boxGeometry args={[1, 0.1, 0.8]} /><meshStandardMaterial color="#2e8b57" /></mesh>
-      <Callout at={[1.2, 3.9, 0]} id="level" />
     </group>
   )
 }
 
 /** H8 OLED: shows the readings on site (texture redrawn each tick). */
-function Oled({ node }: { node: Node }) {
-  const [fit, setFit] = useState<Anchor | null>(null)
-  const cv = useMemo(() => { const c = document.createElement('canvas'); c.width = 256; c.height = 128; return c }, [])
+export function Oled({ node, at = [-5, 0, 2.5], lines }: { node: Node; at?: V3; lines?: () => string[] }) {
+  const cv = useMemo(() => { const c = document.createElement('canvas'); c.width = 256; c.height = 162; return c }, [])
   const tex = useMemo(() => new THREE.CanvasTexture(cv), [cv])
   const seen = useRef(-1)
   useFrame(() => {
     if (seen.current === live.tick) return
     seen.current = live.tick
     const c = cv.getContext('2d')!
-    c.fillStyle = '#02060c'; c.fillRect(0, 0, 256, 128); c.fillStyle = '#7fd3ff'; c.font = 'bold 22px Consolas'
-    c.fillText(`${node.flow}  ${val(node.flow).toFixed(1)} L/min`, 10, 34)
-    c.fillText(`${val(node.pressure).toFixed(2)} bar`, 10, 68)
-    c.fillText(node.level ? `Tank ${val(node.level).toFixed(0)}%` : (live.msg?.pump === 'ON' ? 'Pump ON' : 'Pump OFF'), 10, 102)
+    c.fillStyle = '#102023'; c.fillRect(0, 0, 256, 162); c.fillStyle = '#a7dfc5'
+    const rows = lines ? lines() : [`${node.flow}  ${val(node.flow).toFixed(1)} L/min`, `${val(node.pressure).toFixed(2)} bar`, node.level ? `Tank ${val(node.level).toFixed(0)}%` : (live.msg?.pump === 'ON' ? 'Pump ON' : 'Pump OFF')]
+    c.font = `bold ${rows.length > 3 ? 20 : 22}px Consolas`
+    rows.forEach((t, i) => c.fillText(t, 10, (rows.length > 3 ? 30 : 44) + i * (rows.length > 3 ? 34 : 42)))
     tex.needsUpdate = true
   })
   return (
-    <group position={[-0.8, 0.1, 3.6]}>
-      <Fitted file="oled" size={2.6} flat anchor="oled_screen" onAnchor={setFit} fallback={<mesh castShadow><boxGeometry args={[1.8, 0.1, 1.2]} /><meshStandardMaterial color="#0d2b52" roughness={0.5} /></mesh>} />
-      <mesh position={fit ? [fit.c[0], fit.c[1] + fit.s[1] / 2 + 0.004, fit.c[2]] : [0, 0.625, 0]} rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={fit ? [fit.s[0] * 0.96, fit.s[2] * 0.96] : [1.7, 0.85]} /><meshBasicMaterial map={tex} toneMapped={false} /></mesh>
-      <Callout at={[0, 2.1, 0]} id="oled" />
+    <group position={at}>
+      <Box at={[0, 0.1, 0]} size={[2.6, 0.14, 2]} color="#2d5e83" />
+      <Box at={[0, 0.23, 0.1]} size={[2.2, 0.18, 1.45]} color="#162229" />
+      <mesh position={[0, 0.327, 0.1]} rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[2.05, 1.3]} /><meshBasicMaterial map={tex} toneMapped={false} /></mesh>
+      {[-1.1, 1.1].map((x) => [-0.8, 0.8].map((z) => <Cylinder key={`${x}${z}`} at={[x, 0.2, z]} r={0.065} h={0.025} color="#acb7b5" metal={0.8} />))}
     </group>
   )
 }
 
-/** H9 jumper wires, with a glowing pulse each time a reading is sent. */
-function Wire({ from, to, color, lift = 1.2 }: { from: V3; to: V3; color: string; lift?: number }) {
-  const curve = useMemo(() => new THREE.CatmullRomCurve3([
-    new THREE.Vector3(...from), new THREE.Vector3(from[0], from[1] + lift, from[2]),
-    new THREE.Vector3((from[0] + to[0]) / 2, Math.max(from[1], to[1]) + lift, (from[2] + to[2]) / 2),
-    new THREE.Vector3(to[0], to[1] + lift * 0.6, to[2]), new THREE.Vector3(...to)]), [from, to, lift])
-  const geo = useMemo(() => new THREE.TubeGeometry(curve, 48, 0.045, 6), [curve])
-  const pulse = useRef<THREE.Mesh>(null!)
-  const t = useRef(1)
-  const seen = useRef(0)
+
+/** A wire with a stream of glowing dots running along it, like the signal traces in the water-quality circuit.
+ *  `reverse` = the signal flows towards the ESP32 (sensors); otherwise it flows out of it (relay, screen). */
+export function Current({ points, color, reverse = false, phase = 0 }: { points: V3[]; color: string; reverse?: boolean; phase?: number }) {
+  const key = JSON.stringify(points)
+  const curve = useMemo(() => new THREE.CatmullRomCurve3((JSON.parse(key) as V3[]).map((q) => new THREE.Vector3(...q))), [key])
+  const geo = useMemo(() => new THREE.TubeGeometry(curve, 48, 0.027, 7), [curve])
+  const dots = useRef<THREE.InstancedMesh>(null!)
+  const t = useRef(phase)
+  const tmp = useMemo(() => ({ m: new THREE.Matrix4(), p: new THREE.Vector3(), q: new THREE.Quaternion(), s: new THREE.Vector3() }), [])
+  const N = 9
   useFrame((_, dt) => {
-    if (live.tick !== seen.current) { seen.current = live.tick; t.current = 0 }
-    t.current = Math.min(1, t.current + dt * 1.6)
-    pulse.current.visible = t.current < 1
-    pulse.current.position.copy(curve.getPoint(1 - t.current))
+    t.current = (t.current + dt * 0.3) % 1
+    for (let i = 0; i < N; i++) {
+      const u = (i / N + t.current) % 1
+      tmp.s.setScalar(0.25 + Math.sin(u * Math.PI))      // dots swell in the middle and fade at both ends
+      dots.current.setMatrixAt(i, tmp.m.compose(curve.getPoint(reverse ? 1 - u : u), tmp.q, tmp.s))
+    }
+    dots.current.instanceMatrix.needsUpdate = true
   })
   return (
     <group>
       <mesh geometry={geo}><meshStandardMaterial color={color} roughness={0.5} /></mesh>
-      <mesh ref={pulse}><sphereGeometry args={[0.11, 10, 10]} /><meshStandardMaterial color={color} emissive={color} emissiveIntensity={3} toneMapped={false} /></mesh>
+      <instancedMesh ref={dots} args={[undefined, undefined, N]} frustumCulled={false}>
+        <sphereGeometry args={[0.055, 10, 10]} /><meshBasicMaterial color="#f2fff6" toneMapped={false} />
+      </instancedMesh>
     </group>
   )
 }
 
-const HOME: [number, number, number, number, number, number] = [0, 9, 12, 0, 0.6, 0]
+const HOME: [number, number, number, number, number, number] = [10, 14, 14, 0, 0.3, 0]  // same as CAMERA.hardware in App.tsx
+const GRID = '#b7c5b6'
 
 export function Hardware({ node }: { node: Node }) {
-  const pin = (x: number, z = 1.65): V3 => [x, 0.45, z]
   const controls = useThree((st) => st.controls) as CameraControls | null
   const s = useHw()
-  const prev = useRef<string | null>(null)
-  useEffect(() => {                              // fly to the selected part, or back home when deselected
+  useEffect(() => {                              // fly to the selected part, or home when nothing is selected (also on first open: the canvas mounts after the tab click)
     if (!controls) return
-    if (s.sel) { const p = info(s.sel); controls.setLookAt(p.at[0] + 3, p.at[1] + 4.5, p.at[2] + 8.5, ...p.at, true) }
-    else if (prev.current) controls.setLookAt(...HOME, true)
-    prev.current = s.sel
-  }, [s.sel, s.home, controls])
-  useEffect(() => () => { setHw({ sel: null, hover: null, explode: false }); document.body.style.cursor = '' }, [])
+    if (s.sel) { const p = info(s.sel); controls.setLookAt(p.at[0] + 4, p.at[1] + 6, p.at[2] + 6, ...p.at, true) }
+    else controls.setLookAt(...HOME, true)
+  }, [s.sel, controls])
+  useEffect(() => () => { setHw({ sel: null, hover: null }); document.body.style.cursor = '' }, [])
   return (
     <group>
-      <hemisphereLight args={['#ffffff', '#d9cdb8', 0.7]} />
-      <spotLight position={[-6, 14, 8]} angle={0.7} penumbra={0.9} intensity={420} castShadow shadow-mapSize={[2048, 2048]} shadow-bias={-0.0004} />
-      {/* studio floor: soft disc + contact shadows instead of a flat beige plane */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow position={[0, -0.3, 0]} onClick={() => setHw({ sel: null })}>
-        <circleGeometry args={[26, 64]} /><meshStandardMaterial color="#f3ece0" roughness={1} />
-      </mesh>
-      {!lowGpu && <ContactShadows position={[0, -0.28, 0]} scale={34} blur={2.6} far={6} opacity={0.5} />}
-      {/* H7 IP65 enclosure: grey tray with the clear lid swung open */}
-      <RoundedBox args={[19, 0.3, 9.5]} radius={0.15} position={[0.5, -0.15, -0.2]} receiveShadow castShadow><meshStandardMaterial color="#aeb6bf" roughness={0.55} metalness={0.15} /></RoundedBox>
-      <mesh position={[0.5, 2.2, -5.3]} rotation={[-0.25, 0, 0]}><boxGeometry args={[19, 4.8, 0.08]} /><meshPhysicalMaterial color="#cfe0ee" transparent opacity={0.16} roughness={0.05} /></mesh>
-      <Html position={[-9, 0.4, 4.6]} distanceFactor={12} zIndexRange={[10, 0]}><div className="callout"><i style={{ background: '#8a939c' }} /><div><b>WEATHER-PROOF BOX</b><span>{node.label}: one per pipe joint.</span></div></div></Html>
-      <Part id="esp32" lift={[0, 2.6, 0]}><Esp32 /></Part>
+      <group onClick={() => setHw({ sel: null })}>
+        <Box at={[1, -0.3, 0]} size={[21, 0.35, 12]} color="#d7dfd7" />
+        {Array.from({ length: 21 }, (_, i) => <Box key={i} at={[-9.5 + i, -0.115, 0]} size={[0.008, 0.002, 11.8]} color={GRID} />)}
+        {Array.from({ length: 12 }, (_, i) => <Box key={i} at={[1, -0.113, -5.5 + i]} size={[20.8, 0.002, 0.008]} color={GRID} />)}
+      </group>
+      <Part id="esp32"><Esp32 /></Part>
       <MiniPipe node={node} />
-      <Part id="flow" lift={[0, 2.2, 0]}><FlowSensor node={node} /></Part>
-      <Part id="pressure" lift={[0, 1.6, 0]}><PressureSensor node={node} /></Part>
-      <Part id="valve" lift={[0, 2.2, 0]}><Valve node={node} /></Part>
-      <Part id="relay" lift={[0, 2.4, 0]}><Relay node={node} /></Part>
-      {node.level && <Part id="level" lift={[0, 1.8, 0]}><LevelSensor node={node} /></Part>}
-      <Part id="oled" lift={[0, 2.4, 0]}><Oled node={node} /></Part>
-      <Wire from={pin(-1.5, 2.05)} to={[-4.6, PIPE_Y + 1.25, PIPE_Z]} color={COLORS.signal} lift={1.6} />
-      <Wire from={pin(-0.5, 2.05)} to={[-1.7, PIPE_Y + 2.15, PIPE_Z]} color={COLORS.analog} lift={1.4} />
-      <Wire from={pin(1.2, 2.05)} to={[3.8, 0.3, 1.9]} color={COLORS.i2c} lift={0.8} />
-      <Wire from={[4.2, 0.3, 1.6]} to={[3, PIPE_Y + 0.95, PIPE_Z + 0.55]} color={COLORS.power} lift={1.2} />
-      <Wire from={pin(-2.2, 2.05)} to={[-1.0, 0.3, 3.2]} color={COLORS.i2c} lift={0.6} />
-      {node.level && <Wire from={pin(2.2, 2.05)} to={[5.4, 0.25, 1.8]} color={COLORS.signal} lift={0.8} />}
-      {node.level && <Wire from={[5.9, 0.25, 1.8]} to={[7, 3.4, 0.6]} color={COLORS.gnd} lift={1} />}
+      <Part id="flow"><FlowSensor node={node} /></Part>
+      <Part id="pressure"><PressureSensor node={node} /></Part>
+      <Part id="valve"><Valve node={node} /></Part>
+      <Part id="relay"><Relay node={node} /></Part>
+      {node.level && <Part id="level"><LevelSensor node={node} /></Part>}
+      <Part id="oled"><Oled node={node} /></Part>
+      <Current points={[[-3, 0.2, 0.5], [-3.8, 1.6, -0.8], [-4.6, 1.7, -2.4]]} color="#b9a04c" reverse />
+      <Current points={[[-1.7, 0.2, 0.4], [-1.7, 1.8, -1], [-1.5, 1.7, -2.4]]} color="#4b797b" phase={0.2} reverse />
+      <Current points={[[0, 0.2, 1.6], [1.6, 1.1, 3], [3.4, 0.2, 2.4]]} color="#ae6b53" phase={0.3} />
+      <Current points={[[5, 0.4, 2.2], [5.8, 1.3, 0], [3.4, 1.5, -2.2]]} color="#af604b" phase={0.5} />
+      <Current points={[[-2.8, 0.2, 1.5], [-3.5, 0.9, 3.8], [-5, 0.2, 3.2]]} color="#887ba0" phase={0.7} />
+      {node.level && <Current points={[[0.3, 0.2, 0.9], [3.5, 1.4, -0.2], [7.2, 3.2, 0.6]]} color="#6689a3" phase={0.4} reverse />}
     </group>
   )
 }
@@ -545,54 +479,71 @@ const WIRING = [
   ['Status LED', 'GPIO 2', COLORS.water, 'blinks on every publish'],
 ] as const
 
-/** 2D panel next to View 2: the JSON the box sends (H11) and the wiring map (H12). */
-function Card({ title, children }: { title: React.ReactNode; children: React.ReactNode }) {
-  const [shut, setShut] = useState(false)
-  return <div className={`card ${shut ? 'shut' : ''}`}><h4 onClick={() => setShut(!shut)} title="click to show / hide">{title} {shut ? '▸' : '▾'}</h4>{children}</div>
+// in the combined circuit the pressure sensor moves to GPIO 32, because GPIO 34 now reads the TDS probe
+const COMBINED_PINS: Record<string, string> = { pressure: 'Signal GPIO 32', qrelay: 'IN GPIO 25 · separate from the line valve relay (26)' }
+const WIRING_Q = [
+  ['TDS probe', 'GPIO 34', COLORS.analog, 'ADC1'],
+  ['Turbidity sensor', 'GPIO 35', COLORS.analog, '10k / 20k divider to 3.3 V'],
+  ['DS18B20 temperature', 'GPIO 4', COLORS.signal, '1-Wire, 4.7k pull-up'],
+  ['Source valve relay', 'GPIO 25', COLORS.i2c, 'second relay, separate from the line valve'],
+] as const
+
+/** The same box as running firmware in the Wokwi simulator (saved project link in VITE_WOKWI_URL). */
+const WOKWI_URL = (import.meta as unknown as { env: Record<string, string | undefined> }).env.VITE_WOKWI_URL
+function CircuitModal({ onClose }: { onClose: () => void }) {
+  return (
+    <div className="modal" onClick={onClose}>
+      <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head"><b>🔌 Circuit: the ESP32 box as running firmware (Wokwi)</b><button onClick={onClose}>✕</button></div>
+        {WOKWI_URL
+          ? <iframe src={WOKWI_URL} title="Wokwi circuit" allow="clipboard-write" />
+          : <p className="how" style={{ padding: 16 }}>Not linked yet. Save the Wokwi project (see <code>wokwi/README.md</code>), then set <code>VITE_WOKWI_URL</code> in <code>frontend/.env.local</code> to its link and restart the dev server.</p>}
+      </div>
+    </div>
+  )
 }
 
-export function HardwareOverlay({ node }: { node: Node }) {
+export function HardwareOverlay({ node, combined = false }: { node: Node; combined?: boolean }) {
   const m = useLive(400)
   const r = m?.readings ?? {}
   const packet = {
     sensor_id: node.flow, type: 'flow', node: node.label, ts: m?.sim_time, value: r[node.flow], unit: 'L/min',
     pressure_bar: r[node.pressure], ...(node.level ? { tank_pct: r[node.level] } : {}),
     valve: node.valve ? m?.valves[node.valve] : m?.pump,
+    ...(combined && m?.quality ? { water_quality: { tds_ppm: m.quality.reading.tds_ppm, turbidity_ntu: m.quality.reading.turbidity_ntu, temperature_c: m.quality.reading.temperature_c, source_valve: m.quality.valve } } : {}),
   }
   const hs = useHw()
-  const parts = PARTS.filter((p) => !p.level || node.level)
-  const idx = parts.findIndex((p) => p.id === hs.sel)
-  const step = (d: number) => setHw({ sel: parts[(idx + d + parts.length) % parts.length].id })
-  const p = idx >= 0 ? parts[idx] : null
+  const [drawer, setDrawer] = useState<'packet' | 'wiring' | 'circuit' | null>(null)
+  const p = hs.sel ? info(hs.sel) : null
+  const hover = hs.hover && !hs.sel ? info(hs.hover) : null
+  const toggle = (d: 'packet' | 'wiring' | 'circuit') => setDrawer(drawer === d ? null : d)
   return (
-    <div className="hw">
-      <div className="card partcard">
-        <div className="tour">
-          <button onClick={() => (p ? step(-1) : setHw({ sel: parts[0].id }))}>{p ? '◀' : '▶ Start tour'}</button>
-          {p && <button onClick={() => step(1)}>▶</button>}
-          <button className={hs.explode ? 'on' : ''} onClick={() => setHw({ explode: !hs.explode })}>Exploded view</button>
-          {p && <button onClick={() => setHw({ sel: null, home: hs.home + 1 })}>✕</button>}
-        </div>
-        {p ? (
-          <>
-            <h4 style={{ cursor: 'default' }}><span className="dot" style={{ background: p.color }} />{p.title} <small>{idx + 1}/{parts.length}</small></h4>
-            <p>{p.text}</p>
-            <p className="how">{p.how}</p>
-            <div className="livebar"><span>{p.pin}</span><b>{String(p.live(node))}</b></div>
-          </>
-        ) : <p className="how">Hover a part to see what it is. Click it to zoom in, or start the tour.</p>}
+    <div className="hw2">
+      {drawer === 'circuit' && <CircuitModal onClose={() => setDrawer(null)} />}
+      {hover && <div className="hw-hover">{hover.title}<span>Click to inspect</span></div>}
+      {p && (
+        <aside className="lab-inspector" aria-label="Component inspector">
+          <button className="lab-dismiss" onClick={() => setHw({ sel: null })} aria-label="Close">×</button>
+          <span className="lab-inspector-label">COMPONENT</span>
+          <h2>{p.title}</h2>
+          <code>{combined && COMBINED_PINS[p.id] ? COMBINED_PINS[p.id] : p.pin}</code>
+          <p>{p.text}</p>
+          <div className="lab-inspector-reading">{String(p.live(node))}</div>
+        </aside>
+      )}
+      <div className="hw-tools lab-tools">
+        <button className={drawer === 'packet' ? 'on' : ''} onClick={() => toggle('packet')}>Packet</button>
+        <button className={drawer === 'wiring' ? 'on' : ''} onClick={() => toggle('wiring')}>Wiring</button>
+        <button onClick={() => toggle('circuit')}>Circuit</button>
       </div>
-      <Card title={<>Sensor packet · <code>campus/water/{node.flow}</code></>}>
-        <pre>{JSON.stringify(packet, null, 2)}</pre>
-      </Card>
-      <Card title="Wiring (ESP32 DevKit V1)">
-        <table><tbody>
-          {WIRING.map(([what, pin, color, note]) => (
-            <tr key={what}><td><span className="dot" style={{ background: color }} />{what}</td><td>{pin}</td><td style={{ color: '#7a6f63' }}>{note}</td></tr>
-          ))}
-        </tbody></table>
-      </Card>
-      <div className="card" style={{ fontSize: 11, color: '#6a5f53' }}>3D models: ESP32 by davydtovstyj, relay by peddintiudaykiran176, OLED by jamie3d (CC BY 4.0, via Sketchfab).</div>
+      {(drawer === 'packet' || drawer === 'wiring') && (
+        <section className="lab-drawer hw-drawer">
+          <header><h2>{drawer === 'packet' ? `campus/water/${node.flow}` : 'ESP32 DevKit V1 wiring'}</h2><button aria-label="Close" onClick={() => setDrawer(null)}>×</button></header>
+          {drawer === 'packet'
+            ? <pre>{JSON.stringify(packet, null, 2)}</pre>
+            : <ol>{(combined ? [...WIRING.map((r) => (r[0] === 'Pressure sensor' ? ([r[0], 'GPIO 32', r[2], r[3]] as const) : r)), ...WIRING_Q] : WIRING).map(([what, pin, , note]) => <li key={what}><time>{pin}</time>{what} · {note}</li>)}</ol>}
+        </section>
+      )}
     </div>
   )
 }
