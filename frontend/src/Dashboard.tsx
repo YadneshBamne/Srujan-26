@@ -7,12 +7,12 @@ import {
   ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts'
 import { useT } from './i18n'
+import { MlForecast } from './MlForecast'
 import {
   fmtDay, fmtDayHM, fmtHM, isWeekend, post, simIso, simMs, useLive, usePoll,
   type Alert, type Building, type Msg, type Network,
 } from './live'
 import { Icon } from './Icon'
-import { MlForecast } from './MlForecast'
 import { NetworkMap } from './NetworkMap'
 import { useTheme, type Palette } from './prefs'
 import { printReport } from './report'
@@ -203,6 +203,7 @@ function BuildingDetail({ net, b }: { net: Network; b: Building }) {
         <h3>{t('h.title', { name: bname(b.name) })} {shades.length > 0 && <small>{t('h.shade')}</small>}</h3>
         <div className="seg">{(['24h', '30d'] as const).map((s) => <button key={s} className={s === span ? 'on' : ''} onClick={() => setSpan(s)}>{s}</button>)}</div>
       </div>
+      <p className="dash-why">{t('why.detail')}</p>
       <div className="chart-box">
         {!h ? <p className="sub">{t('loading')}</p> : (
           <ResponsiveContainer width="100%" height="100%">
