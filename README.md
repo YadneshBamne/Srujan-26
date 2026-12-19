@@ -14,8 +14,8 @@ A digital twin of a campus water network: a pump, 2 zones, 6 buildings with roof
 # 1. backend (Python 3.11)
 cd backend
 pip install -r requirements.txt
-python seed.py                          # once: 30 days of history -> NeonDB (.env) or SQLite
-python benchmark.py                     # once: accuracy on 100 unseen faults (dashboard card)
+python seed.py                          # once: 120 days of history -> SQLite (or NeonDB if .env sets DATABASE_URL)
+python benchmark.py                     # once, ~1 min: accuracy on 100 unseen faults (dashboard card)
 python -m uvicorn app:app --port 8000   # live API + WebSocket; docs at http://127.0.0.1:8000/docs
 
 # 2. frontend (Node 22)
