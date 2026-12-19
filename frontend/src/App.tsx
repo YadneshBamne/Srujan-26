@@ -8,7 +8,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import * as THREE from 'three'
 import { AlertDetail, alarm } from './AlertDetail'
 import { Chaos } from './Chaos'
-import { Dashboard, BuildingRail, WaterBalance, Recs } from './Dashboard'
+import { Dashboard, BuildingRail, WaterBalance, Recs, type Tab } from './Dashboard'
 import { SceneBoundary, webglAvailable, lowGpu } from './SceneBoundary'
 import { useT } from './i18n'
 import { Icon } from './Icon'
@@ -90,7 +90,7 @@ function Lights({ outdoor, bench }: { outdoor: boolean; bench: boolean }) {
   )
 }
 
-function Hud({ view, go, node, net, onAlert, chaosNonce, sel, setSel }: { view: View; go: (v: View) => void; node: Node | null; net: Network | null; onAlert: (id: number) => void; chaosNonce: number; sel: string; setSel: (b: string) => void }) {
+function Hud({ view, go, node, net, onAlert, chaosNonce, sel, setSel, tab }: { view: View; go: (v: View) => void; node: Node | null; net: Network | null; onAlert: (id: number) => void; chaosNonce: number; sel: string; setSel: (b: string) => void; tab: Tab }) {
   const connected = useConnection()
   const m = useLive(250)
   const [short, setShort] = useState(() => window.innerHeight < SHORT)
@@ -141,7 +141,7 @@ function Hud({ view, go, node, net, onAlert, chaosNonce, sel, setSel }: { view: 
         ))}
         {view === 'dashboard' && net && <BuildingRail net={net} sel={sel} setSel={setSel} />}
         {view === 'dashboard' && net && <WaterBalance net={net} />}
-        {view === 'dashboard' && <Recs limit={3} compact />}
+        {view === 'dashboard' && tab === 'overview' && <Recs limit={3} compact />}
       </aside>
       <Chaos net={net} autoShut={view === 'dashboard' || (view === 'journey' && short)} openNonce={chaosNonce} />
     </>
@@ -150,8 +150,9 @@ function Hud({ view, go, node, net, onAlert, chaosNonce, sel, setSel }: { view: 
 
 export default function App() {
   const net = useNetwork()
-  const [entered, setEntered] = useState(false)          // hero first, then the app
+  const [entered, setEntered] = useState(true)          // hero first, then the app
   const [sel, setSel] = useState('')                    // which building the rail has open; the rail lives in the alert column
+  const [tab, setTab] = useState<Tab>('overview')       // the rail repeats recommendations only where the tab does not
   const [tourOpen, setTourOpen] = useState(true)          // the 60-second path, dismissable
   const [chaosNonce, setChaosNonce] = useState(0)
   const [view, setView] = useState<View>('dashboard')
@@ -185,7 +186,7 @@ export default function App() {
 
   return (
     <div className={`app view-${view}${tourOpen && view === 'dashboard' ? ' tour-open' : ''}`}>
-      {view === 'dashboard' && net && <Dashboard net={net} onAlert={setDetail} sel={sel || net.buildings[0].id} setSel={setSel} />}
+      {view === 'dashboard' && net && <Dashboard net={net} onAlert={setDetail} sel={sel || net.buildings[0].id} setSel={setSel} tab={tab} setTab={setTab} />}
       {view === 'dashboard' && tourOpen && <Tour onOpenChaos={() => setChaosNonce((n) => n + 1)} onCampus={() => go('campus')} onClose={() => setTourOpen(false)} />}
       {view === 'quality' && <Suspense fallback={<div className="loading">Loading water-quality station…</div>}><Quality /></Suspense>}
       {/* the 3D canvas stays mounted (hidden, paused) on the dashboard: unmounting it mid-render breaks drei's labels */}
@@ -210,7 +211,7 @@ export default function App() {
         {!lowGpu && <EffectComposer><Bloom luminanceThreshold={0.9} intensity={0.35} mipmapBlur /></EffectComposer>}
         {new URLSearchParams(location.search).has('fps') && <Stats />}
       </Canvas></SceneBoundary> : !has3d && isScene(view) && <div className="scene-error"><h2>3D is disabled on this browser</h2><p>Live monitoring and controls remain available.</p><button onClick={() => go('dashboard')}>Return to dashboard</button></div>}
-      <Hud view={view} go={go} node={view === 'hardware' ? current : null} net={net} onAlert={setDetail} chaosNonce={chaosNonce} sel={sel || (net ? net.buildings[0].id : '')} setSel={setSel} />
+      <Hud view={view} go={go} node={view === 'hardware' ? current : null} net={net} onAlert={setDetail} chaosNonce={chaosNonce} sel={sel || (net ? net.buildings[0].id : '')} setSel={setSel} tab={tab} />
       {detail != null && <AlertDetail id={detail} onClose={() => setDetail(null)} />}
       {view === 'hardware' && current && <Suspense fallback={null}><HardwareOverlay node={current} /></Suspense>}
       {view === 'combined' && current && <Suspense fallback={null}><HardwareOverlay node={current} combined /></Suspense>}

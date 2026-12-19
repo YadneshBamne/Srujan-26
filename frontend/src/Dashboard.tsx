@@ -42,7 +42,7 @@ type Patterns = {
 type Nrw = { hours: number; input_l: number; used_l: number; storage_l: number; nrw_l: number; nrw_pct: number | null; now_lpm: number | null; rupees_per_day: number; excluded?: string[] }
 type Night = { campus: { last_lpm: number; usual_lpm: number | null; change_pct: number | null; nights: number[] } | null }
 type Compare = { limit: number; hours: number; unfair: Record<string, number | null>; fair: Record<string, number | null> }
-type Tab = 'overview' | 'patterns' | 'forecast' | 'supply' | 'accuracy'
+export type Tab = 'overview' | 'patterns' | 'forecast' | 'supply' | 'accuracy'
 const TABS: Tab[] = ['overview', 'patterns', 'forecast', 'supply', 'accuracy']
 
 const kl = (l: number) => `${(l / 1000).toLocaleString('en-IN', { maximumFractionDigits: 1 })} kL`
@@ -405,9 +405,9 @@ function ForecastTab({ net }: { net: Network }) {
                     k === 'actual' ? t('f.actual') : k === 'pred' ? t('f.pred') : t('f.future')]} />
                 <Legend {...c.legend} formatter={(k) => (k === 'actual' ? t('f.actual') : k === 'pred' ? t('f.pred') : k === 'value' ? t('f.future') : '')} />
                 <Area dataKey="band" stroke="none" fill={pal.band} isAnimationActive={false} legendType="none" />
-                <Line dataKey="actual" stroke={pal.text} strokeWidth={1.6} dot={false} isAnimationActive={false} />
-                <Line dataKey="pred" stroke={pal.warn} strokeWidth={1.6} strokeDasharray="5 4" dot={false} isAnimationActive={false} />
-                <Line dataKey="value" stroke={pal.water} strokeWidth={1.8} dot={false} isAnimationActive={false} />
+                <Line type="monotone" dataKey="actual" stroke={pal.text} strokeWidth={2.1} dot={false} isAnimationActive={false} />
+                <Line type="monotone" dataKey="pred" stroke={pal.warn} strokeWidth={1.3} strokeDasharray="4 4" strokeOpacity={0.8} dot={false} isAnimationActive={false} />
+                <Line type="monotone" dataKey="value" stroke={pal.water} strokeWidth={2.3} dot={false} isAnimationActive={false} />
                 {now && <ReferenceLine x={now} stroke={pal.muted} strokeDasharray="3 3" label={{ value: t('f.now'), fill: pal.muted, fontSize: 11, position: 'top' }} />}
               </ComposedChart>
             </ResponsiveContainer>
@@ -548,8 +548,7 @@ function Toolbar({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
   )
 }
 
-export function Dashboard({ net, onAlert, sel, setSel }: { net: Network; onAlert: (id: number) => void; sel: string; setSel: (b: string) => void }) {
-  const [tab, setTab] = useState<Tab>('overview')
+export function Dashboard({ net, onAlert, sel, setSel, tab, setTab }: { net: Network; onAlert: (id: number) => void; sel: string; setSel: (b: string) => void; tab: Tab; setTab: (t: Tab) => void }) {
   return (
     <div className="dash">
       <Toolbar tab={tab} setTab={setTab} />
