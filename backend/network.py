@@ -16,11 +16,13 @@ FLOAT_CLOSE, FLOAT_OPEN = 95.0, 80.0         # float valve hysteresis, % level
 
 # Hourly demand shape (00:00..23:00). Normalised to mean 1 below, so only the shape matters.
 # Night values are low but never zero: hostels and canteens really use water at night.
+# A campus never drops to zero: night use is a real baseline (toilets, cooling, a tap left running),
+# peaks are broad enough to be a school day rather than a spike, and the evening has its own shoulder.
 SHAPES = {
-    "residential": [.15, .12, .10, .10, .15, .5, 1.8, 2.6, 2.2, 1.4, 1.0, .9, 1.0, .9, .7, .7, .9, 1.3, 1.8, 2.0, 1.7, 1.2, .7, .3],
-    "academic":    [.03, .03, .03, .03, .03, .05, .2, .8, 2.0, 2.4, 2.3, 2.2, 2.4, 2.2, 2.1, 1.9, 1.4, .8, .4, .2, .1, .05, .04, .03],
-    "canteen":     [.05, .05, .05, .05, .1, .6, 1.6, 2.0, 1.5, .9, 1.2, 2.4, 2.8, 2.0, .9, .7, 1.0, 1.4, 2.2, 2.4, 1.6, .6, .2, .1],
-    "workshop":    [.02, .02, .02, .02, .02, .02, .1, .6, 1.8, 2.4, 2.4, 2.2, 1.6, 2.2, 2.4, 2.2, 1.6, .6, .2, .1, .05, .02, .02, .02],
+    "residential": [.40, .35, .32, .32, .38, .65, 1.25, 1.75, 1.85, 1.50, 1.10, .95, .90, .85, .80, .85, 1.00, 1.40, 1.90, 2.10, 2.05, 1.70, 1.10, .60],
+    "academic":    [.12, .10, .10, .10, .10, .12, .30, .80, 1.50, 1.95, 2.10, 2.10, 2.00, 2.00, 1.90, 1.70, 1.35, .85, .45, .25, .20, .16, .14, .12],
+    "canteen":     [.08, .06, .05, .05, .06, .20, .70, 1.60, 1.85, 1.15, .70, 1.15, 2.35, 2.20, 1.25, .75, .70, .95, 1.80, 2.15, 1.70, .90, .35, .15],
+    "workshop":    [.10, .08, .08, .08, .08, .10, .25, .65, 1.35, 1.85, 2.10, 2.15, 1.95, 1.30, 1.60, 2.05, 1.90, 1.40, .80, .40, .25, .18, .14, .12],
 }
 for _k, _v in SHAPES.items():
     _m = sum(_v) / 24
