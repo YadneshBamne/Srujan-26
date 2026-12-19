@@ -714,6 +714,16 @@ class QualityReq(BaseModel):
     value: str | None = None
 
 
+@app.get("/api/notify")
+async def notify_status():
+    return notify.status()
+
+
+@app.post("/api/notify/test")
+async def notify_test():
+    return await asyncio.get_running_loop().run_in_executor(None, notify.send_test)
+
+
 @app.get("/api/quality")
 async def quality_state():
     return twin.quality.snapshot()

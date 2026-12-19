@@ -1,8 +1,8 @@
 // UI5 chaos panel: break things on purpose (judges' favourite), control the clock, and see what's injected.
 // Presets follow the demo script (DEMO.md); "Custom" injects any fault from the contract.
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Icon, type IconName } from './Icon'
-import { post, useLive, type Network } from './live'
+import { get, post, useLive, type Network } from './live'
 
 const PRESETS: { label: string; icon: IconName; body: object; then?: object; note: string }[] = [
   { label: 'Burst Zone A', icon: 'zap', body: { type: 'burst', target: 'ZA' }, note: 'Big pipe break: red pipe, valve V-A closes itself' },
@@ -24,6 +24,9 @@ export function Chaos({ net, autoShut = false }: { net: Network | null; autoShut
   // Fold away when the dashboard opens (it would cover the charts); unfold again on the 3D views.
   const [wasShut, setWasShut] = useState(autoShut)
   if (wasShut !== autoShut) { setWasShut(autoShut); setOpen(!autoShut) }
+  const [wa, setWa] = useState<{ channels: string[]; recipients: { to: string; lang: string }[]; last: { ok: boolean; reply: string }[] } | null>(null)
+  const [waBusy, setWaBusy] = useState(false)
+  useEffect(() => { if (open) get<typeof wa>('/api/notify').then(setWa).catch(() => setWa(null)) }, [open])
   const [custom, setCustom] = useState(false)
   const [f, setF] = useState({ type: 'leak', target: 'ZA', magnitude: '', kind: 'flatline', duration: '' })
   const [msg, setMsg] = useState('')
@@ -87,6 +90,17 @@ export function Chaos({ net, autoShut = false }: { net: Network | null; autoShut
             <button className={m?.pump === 'OFF' ? 'on' : ''} onClick={async () => { await post('/api/pump', { on: false }); say('Pump off: no water goes into the pipes') }}>Off</button>
             <button className={m?.pump_plan?.scheduled ? 'on' : ''} title={(m?.pump_plan?.windows ?? []).join(' · ')} onClick={async () => { await post('/api/pump', { schedule: true, on: true }); say(`Pump follows the timetable: ${(m?.pump_plan?.windows ?? ['08:00-09:30', '16:00-17:00', '21:00-23:00']).join(', ')}`) }}>Timetable</button>
           </div>
+        </div>
+        <div className="wa-ctl">
+          <span><Icon name="bell" size={14} />WhatsApp
+            <b className={wa?.channels.includes('whatsapp') ? 'good' : 'bad'}>{!wa ? '…' : wa.channels.includes('whatsapp') ? `on · ${wa.recipients.length} numbers` : 'not set up here'}</b></span>
+          <button disabled={waBusy || !wa?.channels.includes('whatsapp')} onClick={async () => {
+            setWaBusy(true)
+            const r = await post('/api/notify/test')
+            setWaBusy(false)
+            setWa(await get<typeof wa>('/api/notify').catch(() => wa))
+            say(r.ok ? `Test sent: ${r.results.length} of ${r.results.length} accepted by WhatsApp` : r.error ?? `Not delivered: ${(r.results ?? []).filter((x: { ok: boolean }) => !x.ok).map((x: { to: string; reply: string }) => `${x.to} ${x.reply}`).join(' | ')}`)
+          }}>{waBusy ? 'Sending…' : 'Send a test'}</button>
         </div>
         <label className="water-type"><span><Icon name="drop" size={14} />Test the water</span>
           <select aria-label="Type of water entering the campus" value={m?.quality?.preset ?? 'clear'} onChange={(e) => { post('/api/quality', { operation: 'preset', value: e.target.value }); say(e.target.value === 'clear' ? 'Clear water: the check passes and supply continues' : e.target.value === 'warm' ? 'Warm water: the temperature rises but the water stays within the limits, so supply continues' : 'Bad water: after two readings the valve shuts and residents are messaged') }}>

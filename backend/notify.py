@@ -23,6 +23,7 @@ import queue
 import re
 import threading
 import time
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 import urllib.error
 import urllib.request
@@ -37,6 +38,7 @@ API = "https://graph.facebook.com"
 KEYS = ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "WHATSAPP_ACCESS_TOKEN", "WHATSAPP_TOKEN", "WHATSAPP_PHONE_NUMBER_ID", "WHATSAPP_TO",
         "WHATSAPP_API_VERSION", "WHATSAPP_TEMPLATE", "WHATSAPP_WABA_ID")
 sent = []                                   # every message we queued (checks read this)
+history = deque(maxlen=30)                  # what Meta answered for the latest sends: shown by /api/notify so a hosted copy can be checked without its logs
 _q = queue.Queue()
 _worker = None
 
@@ -204,6 +206,11 @@ def deliver(tries):
             except Exception:
                 pass
         print(f"notify {'sent' if ok else 'refused'} {log[-1][0]}: {reply[:160]}", flush=True)   # what Meta answered, for the backend log
+        try:
+            to = json.loads(req.data).get("to") or json.loads(req.data).get("chat_id") or "?"
+        except Exception:
+            to = "?"
+        history.append(dict(ts=time.strftime("%H:%M:%S"), kind=log[-1][0], ok=ok, to="…" + str(to)[-4:], reply=reply.split(": ", 1)[-1][:200]))
         if ok:
             break
     return log
@@ -350,6 +357,38 @@ def quality_notice(kind, snap, ts):
             _worker.start()
         _q.put(dict(_notice=(kind, snap, ts)))
     return msg
+
+
+# ---- status and a test message (for /api/notify) ---------------------------------------------------------
+TEST = {"en": "💧 *PureIT test message*\n\nWhatsApp alerts are working.", "hi": "💧 *PureIT परीक्षण संदेश*\n\nव्हाट्सऐप अलर्ट काम कर रहे हैं।",
+        "mr": "💧 *PureIT चाचणी संदेश*\n\nव्हॉट्सअॅप अलर्ट काम करत आहेत."}
+_last_test = [0.0]
+
+
+def status():
+    """Which channels are on and what the latest sends came back as. Never includes a token or a full number."""
+    e = os.environ.get
+    return dict(channels=channels(), whatsapp_token=bool(_token()), phone_number_id=bool(e("WHATSAPP_PHONE_NUMBER_ID")),
+                recipients=[dict(to="…" + n[-4:], lang=lang) for n, lang in recipients()], template=e("WHATSAPP_TEMPLATE") or None,
+                last=list(history)[-12:])
+
+
+def send_test():
+    """One short test message to every number in its own language, all at once; returns what each got back. Once a minute at most."""
+    if time.time() - _last_test[0] < 60:
+        return dict(ok=False, error="A test was sent less than a minute ago.", results=[])
+    _last_test[0] = time.time()
+    e = os.environ.get
+    if not (_token() and e("WHATSAPP_PHONE_NUMBER_ID") and recipients()):
+        return dict(ok=False, error="WhatsApp is not set up on this server (token, phone number id or numbers missing).", results=[])
+    url = f"{API}/{e('WHATSAPP_API_VERSION', 'v26.0')}/{e('WHATSAPP_PHONE_NUMBER_ID')}/messages"
+    hdr = {"Authorization": f"Bearer {_token()}", "Content-Type": "application/json"}
+    batch = [[urllib.request.Request(url, headers=hdr, data=json.dumps(dict(messaging_product="whatsapp", to=to, type="text", text=dict(body=TEST[lang]))).encode())]
+             for to, lang in recipients()]
+    with ThreadPoolExecutor(max_workers=max(1, min(8, len(batch)))) as pool:
+        logs = list(pool.map(deliver, batch))
+    res = [dict(to="…" + n[-4:], lang=lang, ok=lg[-1][1], reply=lg[-1][2].split(": ", 1)[-1][:160]) for (n, lang), lg in zip(recipients(), logs)]
+    return dict(ok=all(r["ok"] for r in res), error=None, results=res)
 
 
 # ---- template management (run by hand) ----------------------------------------------------------------
