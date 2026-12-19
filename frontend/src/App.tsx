@@ -150,7 +150,7 @@ function Hud({ view, go, node, net, onAlert, chaosNonce, sel, setSel, tab }: { v
 
 export default function App() {
   const net = useNetwork()
-  const [entered, setEntered] = useState(true)          // hero first, then the app
+  const [entered, setEntered] = useState(false)          // hero first, then the app
   const [sel, setSel] = useState('')                    // which building the rail has open; the rail lives in the alert column
   const [tab, setTab] = useState<Tab>('overview')       // the rail repeats recommendations only where the tab does not
   const [tourOpen, setTourOpen] = useState(true)          // the 60-second path, dismissable
