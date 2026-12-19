@@ -1,5 +1,8 @@
-psycopg[binary]>=3.1   # only for NeonDB; SQLite needs nothing
+# SQLite needs nothing extra; psycopg is only for NeonDB (set DATABASE_URL)
+psycopg[binary]>=3.1
 fastapi>=0.110
 uvicorn[standard]>=0.29
+pandas>=2.0
+numpy>=1.26
 scikit-learn>=1.4
 joblib>=1.3
