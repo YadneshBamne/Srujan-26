@@ -26,7 +26,6 @@ from brain import TARIFF_PER_KL, Brain, public
 # Frames pushed to browsers per second. The sim still ticks at speed.
 PUSH_HZ = 10
 from insights import Insights
-from ml_forecast import demand_7d, forecast_24h
 from simulator import Simulator
 from quality import QualityStation
 
@@ -79,6 +78,11 @@ class Writer(threading.Thread):
                 self._flush(conn, buf)
             except Exception:                              # never kill the writer; reconnect next round
                 traceback.print_exc()
+                if conn is not None:
+                    try:
+                        conn.rollback()
+                    finally:
+                        conn.close()
                 conn = None
             if self.q.empty():
                 self.idle.set()
@@ -125,10 +129,56 @@ class Twin:
         self.writer.q.put(("reset", N.LIVE_START.isoformat()))
         self.last = self.message(self.sim.t, self.recent[-1][1], [], [])
 
+    def refresh_physics(self):
+        """Recompute delivery after a command without consuming water or time.
+        A copy provides the next instantaneous flows; keep current stored volumes.
+        Sensor history remains measured, not rewritten with synthetic samples.
+        """
+        preview = copy.deepcopy(self.sim)
+        preview.step()
+        physical = dict(preview.truth['true'])
+        for b in N.BUILDINGS:
+            physical['L' + b['id']] = 100 * self.sim.level[b['id']] / b['tank_l']
+        self.sim.truth = {**preview.truth, 'true': physical}
+        previous = self.last
+        self.last = self.message(datetime.fromisoformat(previous['sim_time']), previous['readings'], [], [])
+
+    def repair_fault(self, f):
+        """Clear matching incident state and release only its automatic controls."""
+        related = [x for x in self.sim.active if x['target'] == f['target'] and x['type'] == f['type']]
+        if related:
+            return
+        types = {'tap_left_open': {'night_flow', 'waste'}}.get(f['type'], {f['type']})
+        repaired = [a for a in list(self.brain.open.values()) if a['location'] == f['target'] and a['type'] in types]
+        for a in repaired:
+            self.brain.resolve(a['id'])
+            a['end'] = self.sim.t
+            self.writer.q.put(('alerts', [public(a)]))
+        repaired_ids = {a['id'] for a in repaired}
+        for control, owner in list(self.sim.auto_controls.items()):
+            if owner not in repaired_ids and any(a['id'] == owner for a in self.brain.open.values()):
+                continue
+            # Do not reopen through another active damaging/overflow fault.
+            if control == 'P1':
+                blocked = any(x['type'] in ('burst', 'leak') for x in self.sim.active)
+            else:
+                zone = next((k for k, z in N.ZONES.items() if z['valve'] == control), None)
+                targets = ({N.ZONES[zone]['pipe']} | {b['pipe'] for b in N.BUILDINGS if b['zone'] == zone} | {b['id'] for b in N.BUILDINGS if b['zone'] == zone}) if zone else {b[k] for b in N.BUILDINGS if b['valve'] == control for k in ('pipe', 'id')}
+                blocked = any(x['target'] in targets and x['type'] in ('burst', 'leak', 'overflow') for x in self.sim.active)
+            if not blocked:
+                self.sim.set_pump(True) if control == 'P1' else self.sim.set_valve(control, 'OPEN')
+                self.manual_action('start_pump' if control == 'P1' else 'open_valve', control)
+        # Old balance windows must not carry a repaired fault into a new alert.
+        self.brain._forget_recent()
+
     # ---- ticking ---------------------------------------------------------
     def tick(self):
         self.quality.step(iso(self.sim.t))
         self.sim.quality_open = self.quality.valve == "OPEN"
+        expired = [f for f in self.sim.active if f['end'] and self.sim.t >= f['end']]
+        for f in expired:
+            self.sim.clear(f['id'])
+            self.repair_fault(f)
         ts, r = self.sim.step()
         self.writer.q.put(("quality", [(iso(ts), self.quality.snapshot())]))
         new, acts = self.brain.observe(ts, r)
@@ -147,10 +197,22 @@ class Twin:
         self.pending_actions.extend(action_json(a) for a in acts)
         return ts, r, new, acts
 
+    def inlet_states(self):
+        truth = self.sim.truth
+        out = {}
+        for b in N.BUILDINGS:
+            i = b['id']
+            isolated = not self.sim.pump_on or not self.sim.quality_open or self.sim.valves[b['valve']] == 'CLOSED' or self.sim.valves[N.ZONES[b['zone']]['valve']] == 'CLOSED'
+            filling = truth.get('inflow', {}).get(i, 0) > .01
+            float_open = truth.get('float_open', self.sim.float_open).get(i, False)
+            out[i] = 'isolated' if isolated else 'refilling' if filling else 'tank_supply' if not float_open else 'no_delivery'
+        return out
+
     def message(self, ts, r, new, acts):
         return dict(sim_time=iso(ts), speed=self.speed, paused=self.paused, readings=r,
-                    physical_readings=dict(self.sim.truth.get("true", {})),
-                    valves=dict(self.sim.valves), pump="ON" if self.sim.pump_on else "OFF",
+                    physical_readings={**self.sim.truth.get("true", {}),
+                                       **{"B" + i: flow for i, flow in self.sim.truth.get("inflow", {}).items()}},
+                    inlets=self.inlet_states(), valves=dict(self.sim.valves), pump="ON" if self.sim.pump_on else "OFF",
                     new_alerts=[public(a) for a in new], new_actions=[action_json(a) for a in acts],
                     open_alerts=[public(a) for a in self.brain.open.values()],
                     quality={k: v for k, v in self.quality.snapshot().items() if k != "history"}, faults=[fault_json(f) for f in self.sim.active], totals=self.totals(), supply=self.supply())
@@ -418,10 +480,18 @@ async def alert(alert_id: int):
 
 @app.post("/api/alerts/{alert_id}/resolve")
 async def resolve(alert_id: int):
-    a = twin.brain.resolve(alert_id)
+    a = next((a for a in twin.brain.open.values() if a['id'] == alert_id), None)
     if a is None:
         raise HTTPException(404, "no open alert with that id")
+    kinds = {'night_flow': {'tap_left_open'}, 'waste': {'tap_left_open'}}.get(a['type'], {a['type']})
+    for f in list(twin.sim.active):
+        if f['target'] == a['location'] and f['type'] in kinds:
+            twin.sim.clear(f['id'])
+            twin.writer.q.put(('faults', [dict(f)]))
+            twin.repair_fault(f)
+    twin.brain.resolve(alert_id)
     twin.writer.q.put(("alerts", [public(a)]))
+    twin.refresh_physics()
     return public(a)
 
 
@@ -441,6 +511,7 @@ async def inject(req: InjectReq):
     except ValueError as e:
         raise HTTPException(400, str(e))
     twin.writer.q.put(("faults", [dict(f)]))
+    twin.refresh_physics()
     return fault_json(f)
 
 
@@ -455,6 +526,8 @@ async def clear_fault(fault_id: int):
     if f is None:
         raise HTTPException(404, "no active fault with that id")
     twin.writer.q.put(("faults", [dict(f)]))
+    twin.repair_fault(f)
+    twin.refresh_physics()
     return fault_json(f)
 
 
@@ -464,13 +537,32 @@ async def valve(valve: str, req: ValveReq):
         twin.sim.set_valve(valve, req.state)
     except ValueError as e:
         raise HTTPException(400, str(e))
-    return action_json(twin.manual_action("open_valve" if req.state == "OPEN" else "close_valve", valve))
+    act = twin.manual_action("open_valve" if req.state == "OPEN" else "close_valve", valve)
+    twin.refresh_physics()
+    return action_json(act)
+
+
+@app.post("/api/buildings/{building}/refill")
+async def refill_building(building: str):
+    b = next((b for b in N.BUILDINGS if b['id'] == building), None)
+    if b is None:
+        raise HTTPException(404, 'no such building')
+    if not twin.sim.pump_on or not twin.sim.quality_open or twin.sim.valves[b['valve']] == 'CLOSED' or twin.sim.valves[N.ZONES[b['zone']]['valve']] == 'CLOSED':
+        raise HTTPException(409, 'Open the supply route before requesting refill')
+    if 100 * twin.sim.level[building] / b['tank_l'] >= N.FLOAT_CLOSE:
+        raise HTTPException(409, 'Tank is at the refill cutoff (95%)')
+    twin.sim.float_open[building] = True
+    twin.manual_action('request_refill', building)
+    twin.refresh_physics()
+    return dict(building=building, state=twin.inlet_states()[building])
 
 
 @app.post("/api/pump")
 async def pump(req: PumpReq):
     twin.sim.set_pump(req.on)
-    return action_json(twin.manual_action("start_pump" if req.on else "stop_pump", N.PUMP["id"]))
+    act = twin.manual_action("start_pump" if req.on else "stop_pump", N.PUMP["id"])
+    twin.refresh_physics()
+    return action_json(act)
 
 
 @app.post("/api/sim")
@@ -510,6 +602,7 @@ async def forecast(building: str = "campus"):
 def ml_demand():
     """Next 7 days of water demand per building and for the campus, from the trained model."""
     try:
+        from ml_forecast import demand_7d
         return demand_7d()
     except FileNotFoundError:
         raise HTTPException(503, "demand model missing: run python ml_forecast.py")
@@ -521,6 +614,7 @@ def ml_demand():
 def ml_forecast(points: int = 48):
     """24-hour tank-level forecast per building from the trained model (ml_forecast.py)."""
     try:
+        from ml_forecast import forecast_24h
         return forecast_24h(points=max(12, min(points, 96)))
     except FileNotFoundError:
         raise HTTPException(503, "forecast model missing: run python ml_forecast.py")

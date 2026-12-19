@@ -12,16 +12,16 @@ import {
   type Alert, type Building, type Msg, type Network,
 } from './live'
 import { Icon } from './Icon'
+import { CityOverview } from './CityOverview'
 import { MlForecast } from './MlForecast'
-import { NetworkMap } from './NetworkMap'
 import { useTheme, type Palette } from './prefs'
 import { printReport } from './report'
 import { alertsFor, buildingStatus, SEV_RANK, worstTone } from './status'
 
 type Scores = { campus: number; buildings: Record<string, { name: string; score: number; lpcd: number | null; norm_lpcd: number; reasons: string[] }> }
 type Forecast = {
-  hourly: { ts: string; value: number; lo: number; hi: number }[]; daily: { date: string; litres: number }[]
-  next_7d_litres: number; last_7d_litres: number; change_pct: number; mape_daily_pct: number | null
+  hourly: { ts: string; value: number; lo: number; hi: number }[]; daily: { date: string; start?: string; litres: number }[]
+  next_7d_litres: number; last_7d_litres: number; change_pct: number | null; mape_daily_pct: number | null
   backtest?: { ts: string; actual: number; predicted: number }[]
 }
 type Rec = { kind: string; priority: number; building: string | null; text: string; litres_per_day: number; rupees_per_month: number }
@@ -51,12 +51,12 @@ const pct = (x: number | null | undefined) => (x == null ? '…' : `${Math.round
 
 /** Shared chart styling: axes, grid and tooltip follow the theme. */
 function chartBits(pal: Palette) {
-  const tick = { fill: pal.axis, fontSize: 11 }
+  const tick = { fill: pal.axis, fontSize: 11, fontWeight: 400, fontFamily: 'inherit' }
   return {
-    tick, grid: <CartesianGrid stroke={pal.grid} vertical={false} />,
-    tip: { contentStyle: { background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, color: 'var(--text)', fontSize: 12 },
+    tick, grid: <CartesianGrid stroke={pal.grid} vertical={false} strokeDasharray="2 4" />,
+    tip: { contentStyle: { background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 10, color: 'var(--text)', fontSize: 12, padding: '10px 14px', boxShadow: '0 4px 16px #1c344510' },
       labelStyle: { color: 'var(--muted)' }, itemStyle: { color: 'var(--text)' } },
-    legend: { wrapperStyle: { fontSize: 11, color: pal.muted }, iconSize: 12, iconType: 'plainline' as const },
+    legend: { wrapperStyle: { fontSize: 11, color: pal.muted }, iconSize: 12, iconType: 'circle' as const },
   }
 }
 
@@ -208,9 +208,9 @@ function BuildingDetail({ net, b }: { net: Network; b: Building }) {
             <ComposedChart data={data} margin={{ left: -12, right: 0, top: 6 }}>
               {c.grid}
               <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} tickFormatter={span === '24h' ? fmtHM : fmtDay}
-                minTickGap={40} tick={c.tick} stroke={pal.grid} />
-              <YAxis yAxisId="l" tick={c.tick} stroke={pal.grid} />
-              <YAxis yAxisId="t" orientation="right" domain={[0, 100]} tick={c.tick} stroke={pal.grid} unit="%" />
+                minTickGap={40} tick={c.tick} axisLine={false} tickLine={false} stroke={pal.grid} />
+              <YAxis yAxisId="l" tick={c.tick} axisLine={false} tickLine={false} stroke={pal.grid} />
+              <YAxis yAxisId="t" orientation="right" domain={[0, 100]} tick={c.tick} axisLine={false} tickLine={false} stroke={pal.grid} unit="%" />
               <Tooltip {...c.tip} labelFormatter={(v) => fmtDayHM(Number(v))}
                 formatter={(v, k) => [`${Number(v).toFixed(1)}${k === 'tank' ? '%' : ' L/min'}`, k === 'tank' ? t('h.tank') : t('h.use')]} />
               <Legend {...c.legend} formatter={(k) => (k === 'tank' ? t('h.tank') : t('h.use'))} />
@@ -220,7 +220,7 @@ function BuildingDetail({ net, b }: { net: Network; b: Building }) {
                   label={{ value: ftype(a.type), position: 'insideTopLeft', fill: pal.muted, fontSize: 10 }} />
               ))}
               <Area yAxisId="t" dataKey="tank" stroke={pal.tankLine} strokeWidth={1.4} fill={pal.tankFill} isAnimationActive={false} />
-              <Line yAxisId="l" dataKey="use" stroke={pal.water} dot={false} strokeWidth={2} isAnimationActive={false} />
+              <Line type="monotone" yAxisId="l" dataKey="use" stroke={pal.water} dot={false} strokeWidth={2} isAnimationActive={false} />
             </ComposedChart>
           </ResponsiveContainer>
         )}
@@ -284,16 +284,12 @@ function Recs({ limit = 6, compact = false }: { limit?: number; compact?: boolea
 }
 
 function Overview({ net, sel, setSel }: { net: Network; sel: string; setSel: (b: string) => void }) {
-  const { t } = useT()
   const b = net.buildings.find((x) => x.id === sel) ?? net.buildings[0]
-  return (
-    <div className="ov">
-      <div className="panel ov-map"><h3>{t('map.title')}</h3><NetworkMap net={net} sel={sel} onSelect={setSel} /></div>
-      <BuildingRail net={net} sel={sel} setSel={setSel} />
-      <BuildingDetail net={net} b={b} />
-      <div className="ov-side"><WaterBalance net={net} /><Recs limit={3} compact /></div>
-    </div>
-  )
+  return <CityOverview net={net} sel={sel} setSel={setSel} details={<>
+    <BuildingRail net={net} sel={sel} setSel={setSel} />
+    <BuildingDetail net={net} b={b} />
+    <WaterBalance net={net} /><Recs limit={3} compact />
+  </>} />
 }
 
 // ---- usage patterns --------------------------------------------------------------------------
@@ -312,23 +308,26 @@ function UsagePatterns({ net }: { net: Network }) {
   return (
     <div className="pat-wrap">
       <div className="panel">
-        <h3>{t('p.title')} <small>{t('p.sub', { d: cp.days, kl: kl(cp.avg_litres_day) })}</small></h3>
+        <h3 title={t('p.sub', { d: cp.days, kl: kl(cp.avg_litres_day) })}>{t('p.title')}<small>{cp.days} days</small></h3>
         <div className="chart-box tall">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={daily} margin={{ left: -6, right: 0, top: 4 }}>
+            <BarChart barCategoryGap="24%" maxBarSize={24} data={daily} margin={{ left: -6, right: 0, top: 4 }}>
               {c.grid}
-              <XAxis dataKey="t" tickFormatter={(v) => fmtDay(Number(v))} minTickGap={24} tick={c.tick} stroke={pal.grid} />
-              <YAxis tick={c.tick} stroke={pal.grid} tickFormatter={(v) => `${Math.round(Number(v) / 1000)}k`} />
+              <XAxis dataKey="t" tickFormatter={(v) => fmtDay(Number(v))} minTickGap={24} tick={c.tick} axisLine={false} tickLine={false} stroke={pal.grid} />
+              <YAxis tick={c.tick} axisLine={false} tickLine={false} stroke={pal.grid} tickFormatter={(v) => `${Math.round(Number(v) / 1000)}k`} />
               <Tooltip {...c.tip} labelFormatter={(v) => `${fmtDay(Number(v))}${isWeekend(Number(v)) ? ` (${t('p.weekend')})` : ''}`}
                 formatter={(v, k) => [`${(Number(v) / 1000).toFixed(1)} kL`, name(String(k))]} />
               <Legend {...c.legend} iconType="square" iconSize={9} formatter={(k) => name(String(k))} />
-              {net.buildings.map((b, i) => <Bar key={b.id} dataKey={b.id} stackId="d" fill={pal.series[i % pal.series.length]} isAnimationActive={false} />)}
+              {net.buildings.map((b, i) => <Bar radius={i === net.buildings.length - 1 ? [3, 3, 0, 0] : undefined} key={b.id} dataKey={b.id} stackId="d" fill={pal.series[i % pal.series.length]} isAnimationActive={false} />)}
             </BarChart>
           </ResponsiveContainer>
         </div>
-        <p className="sub">{t('p.bar', { we: kl(cp.weekend_litres), wk: kl(cp.weekday_litres) })}</p>
+        <div className="pattern-summary"><span>Weekday <b>{kl(cp.weekday_litres)}</b></span><span>Weekend <b>{kl(cp.weekend_litres)}</b></span></div>
       </div>
-      <div className="panel">
+      <div className="panel pattern-building-panel">
+        <h3>Daily average <small>kL / day</small></h3>
+        <div className="pattern-building-bars">{p.buildings.map((row, i) => <div key={row.id}><span>{name(row.id)}</span><div><i style={{ width: `${100 * row.avg_litres_day / Math.max(1, ...p.buildings.map((x) => x.avg_litres_day))}%`, background: pal.series[i % pal.series.length] }} /></div><b>{(row.avg_litres_day / 1000).toFixed(1)}</b></div>)}</div>
+        <details className="analytics-disclosure"><summary>Building details</summary>
         <table className="acc pat">
           <thead><tr><th>{t('p.building')}</th><th>{t('p.day')}</th><th>{t('p.wkwe')}</th><th>{t('p.peak')}</th><th>{t('p.lpcd')}</th><th>{t('p.night')}</th><th>{t('p.trend')}</th></tr></thead>
           <tbody>{p.buildings.map((r) => (
@@ -341,7 +340,8 @@ function UsagePatterns({ net }: { net: Network }) {
               <td>{r.trend_pct == null ? '—' : `${r.trend_pct > 0 ? '+' : ''}${r.trend_pct}%`}</td>
             </tr>))}</tbody>
         </table>
-        <ul className="findings">{p.findings.map((f, i) => <li key={i}>{f}</li>)}</ul>
+        </details>
+        <details className="analytics-disclosure"><summary>Insights</summary><ul className="findings">{p.findings.map((f, i) => <li key={i}>{f}</li>)}</ul></details>
       </div>
       <div className="panel">
         <h3>{t('p.profile')}</h3>
@@ -349,11 +349,11 @@ function UsagePatterns({ net }: { net: Network }) {
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={prof} margin={{ left: -12, right: 6, top: 4 }}>
               {c.grid}
-              <XAxis dataKey="h" tickFormatter={(h) => `${String(h).padStart(2, '0')}:00`} interval={2} tick={c.tick} stroke={pal.grid} />
-              <YAxis tick={c.tick} stroke={pal.grid} />
+              <XAxis dataKey="h" tickFormatter={(h) => `${String(h).padStart(2, '0')}:00`} interval={2} tick={c.tick} axisLine={false} tickLine={false} stroke={pal.grid} />
+              <YAxis tick={c.tick} axisLine={false} tickLine={false} stroke={pal.grid} />
               <Tooltip {...c.tip} labelFormatter={(h) => `${String(h).padStart(2, '0')}:00`} formatter={(v, k) => [`${Number(v).toFixed(1)} L/min`, name(String(k))]} />
               <Legend {...c.legend} formatter={(k) => name(String(k))} />
-              {net.buildings.map((b, i) => <Line key={b.id} dataKey={b.id} stroke={pal.series[i % pal.series.length]} dot={false} strokeWidth={2} isAnimationActive={false} />)}
+              {net.buildings.map((b, i) => <Line type="monotone" key={b.id} dataKey={b.id} stroke={pal.series[i % pal.series.length]} dot={false} strokeWidth={2} isAnimationActive={false} />)}
             </LineChart>
           </ResponsiveContainer>
         </div>
@@ -368,16 +368,25 @@ function ForecastTab({ net }: { net: Network }) {
   const { pal } = useTheme()
   const c = chartBits(pal)
   const [who, setWho] = useState('campus')
-  const f = usePoll<Forecast>(`/api/forecast?building=${who}`, 30000, who)
-  const past = (f?.backtest ?? []).map((p) => ({ t: simMs(p.ts), actual: p.actual, pred: p.predicted }))
-  const next = (f?.hourly ?? []).map((p) => ({ t: simMs(p.ts), value: p.value, band: [p.lo, p.hi] as [number, number] }))
+  const f = usePoll<Forecast>(`/api/forecast?building=${who}`, 2000, who)
+  const [range, setRange] = useState<'48h' | '7d'>('48h')
+  const past = (f?.backtest ?? []).slice(-24).map((p) => ({ t: simMs(p.ts), actual: p.actual }))
+  const next = (f?.hourly ?? []).slice(0, 48).map((p) => ({ t: simMs(p.ts), value: p.value, band: [p.lo, p.hi] as [number, number] }))
+  const history = f?.backtest ?? []
+  const dailyPast = Array.from({ length: Math.floor(history.length / 24) }, (_, i) => {
+    const group = history.slice(i * 24, i * 24 + 24)
+    return { t: simMs(group[0].ts), actual: group.reduce((sum, p) => sum + p.actual * 60 / 1000, 0) }
+  }).slice(-7)
+  const dailyNext = (f?.daily ?? []).map((p) => ({ t: simMs(p.start ?? p.date), value: p.litres / 1000 }))
+  const chartData = range === '48h' ? [...past, ...next] : [...dailyPast, ...dailyNext]
   const now = next[0]?.t
   const maxDay = Math.max(1, ...(f?.daily ?? []).map((d) => d.litres))
   return (
     <div className="fc-wrap">
+      <MlForecast />
       <div className="panel fc-main">
         <div className="phead">
-          <h3>{t('f.title')}</h3>
+          <h3>Usage-profile forecast</h3>
           <select className="pick" value={who} onChange={(e) => setWho(e.target.value)} aria-label={t('f.title')}>
             <option value="campus">{t('f.campus')}</option>
             {net.buildings.map((b) => <option key={b.id} value={b.id}>{bname(b.name)}</option>)}
@@ -386,27 +395,33 @@ function ForecastTab({ net }: { net: Network }) {
         {f && (
           <div className="fc-stats">
             <div><small>{t('f.next')}</small><b>{kl(f.next_7d_litres)}</b></div>
-            <div><small>{t('f.vs')}</small><b>{f.change_pct > 0 ? '+' : ''}{f.change_pct}%</b></div>
+            <div><small>{t('f.vs')}</small><b>{f.change_pct == null ? '—' : `${f.change_pct > 0 ? '+' : ''}${f.change_pct.toFixed(1)}%`}</b></div>
             <div><small>{t('f.err')}</small><b>{f.mape_daily_pct ?? '–'}%<i> {t('f.perday')}</i></b></div>
           </div>
         )}
-        <h4 className="sub">{t('f.chart')}</h4>
+        <div className="forecast-range-bar"><span>{range === '48h' ? 'Last 24h · Next 48h' : 'Last 7 days · Next 7 days'}</span><div role="group" aria-label="Forecast range"><button aria-pressed={range === '48h'} onClick={() => setRange('48h')}>48 hours</button><button aria-pressed={range === '7d'} onClick={() => setRange('7d')}>7 days</button></div></div>
+        <div className="forecast-plot-unit">{range === '48h' ? 'L/min' : 'kL / 24h'}</div>
         <div className="chart-box tall">
           {!f ? <p className="sub">{t('loading')}</p> : (
             <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart data={[...past, ...next]} margin={{ left: -10, right: 6, top: 20 }}>
+              <ComposedChart data={chartData} margin={{ left: -10, right: 6, top: 20 }}>
                 {c.grid}
-                <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} tickFormatter={fmtDay} minTickGap={36} tick={c.tick} stroke={pal.grid} />
-                <YAxis tick={c.tick} stroke={pal.grid} />
+                <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} tickFormatter={range === '48h' ? fmtHM : fmtDay} minTickGap={45} tick={c.tick} axisLine={false} tickLine={false} stroke={pal.grid} />
+                <YAxis tick={c.tick} axisLine={false} tickLine={false} stroke={pal.grid} />
                 <Tooltip {...c.tip} labelFormatter={(v) => fmtDayHM(Number(v))}
-                  formatter={(v, k) => [Array.isArray(v) ? `${v[0]}–${v[1]} L/min` : `${Number(v).toFixed(1)} L/min`,
-                    k === 'actual' ? t('f.actual') : k === 'pred' ? t('f.pred') : t('f.future')]} />
-                <Legend {...c.legend} formatter={(k) => (k === 'actual' ? t('f.actual') : k === 'pred' ? t('f.pred') : k === 'value' ? t('f.future') : '')} />
-                <Area dataKey="band" stroke="none" fill={pal.band} isAnimationActive={false} legendType="none" />
-                <Line dataKey="actual" stroke={pal.text} strokeWidth={1.6} dot={false} isAnimationActive={false} />
-                <Line dataKey="pred" stroke={pal.warn} strokeWidth={1.6} strokeDasharray="5 4" dot={false} isAnimationActive={false} />
-                <Line dataKey="value" stroke={pal.water} strokeWidth={1.8} dot={false} isAnimationActive={false} />
-                {now && <ReferenceLine x={now} stroke={pal.muted} strokeDasharray="3 3" label={{ value: t('f.now'), fill: pal.muted, fontSize: 11, position: 'top' }} />}
+                  formatter={(v, k) => [Array.isArray(v) ? `${Number(v[0]).toFixed(1)}–${Number(v[1]).toFixed(1)} L/min` : `${Number(v).toFixed(1)} ${range === '48h' ? 'L/min' : 'kL / 24h'}`,
+                    k === 'actual' ? 'Actual usage' : k === 'band' ? 'Expected range' : 'Forecast']} />
+                <Legend {...c.legend} formatter={(k) => k === 'actual' ? 'Actual usage' : k === 'value' ? 'Forecast' : ''} />
+                {now && <ReferenceArea x1={now} x2={chartData.at(-1)?.t} fill={pal.water} fillOpacity={.035} />}
+                {range === '48h' ? <>
+                  <Area dataKey="band" stroke="none" fill={pal.band} isAnimationActive={false} legendType="none" />
+                  <Line type="monotone" dataKey="actual" stroke={pal.text} strokeWidth={1.7} dot={false} isAnimationActive={false} />
+                  <Line type="monotone" dataKey="value" stroke={pal.water} strokeWidth={2} dot={false} isAnimationActive={false} />
+                </> : <>
+                  <Bar dataKey="actual" fill={pal.dim} radius={[3, 3, 0, 0]} maxBarSize={24} isAnimationActive={false} />
+                  <Bar dataKey="value" fill={pal.water} radius={[3, 3, 0, 0]} maxBarSize={24} isAnimationActive={false} />
+                </>}
+                {now && <ReferenceLine x={now} stroke={pal.muted} strokeDasharray="3 3" label={{ value: 'Forecast starts', fill: pal.muted, fontSize: 10, position: 'top' }} />}
               </ComposedChart>
             </ResponsiveContainer>
           )}
@@ -422,8 +437,7 @@ function ForecastTab({ net }: { net: Network }) {
           </>
         )}
       </div>
-      <Recs limit={8} />
-      <MlForecast />
+      <Recs limit={4} />
     </div>
   )
 }
@@ -507,14 +521,14 @@ function AccuracyTab() {
         <h3>{t('a.caught')} (%)</h3>
         <div className="chart-box">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={rows} margin={{ left: -14, right: 4, top: 6 }}>
+            <BarChart barCategoryGap="24%" maxBarSize={24} data={rows} margin={{ left: -14, right: 4, top: 6 }}>
               {c.grid}
-              <XAxis dataKey="k" tick={c.tick} stroke={pal.grid} interval={0} />
-              <YAxis domain={[0, 100]} tick={c.tick} stroke={pal.grid} />
+              <XAxis dataKey="k" tick={c.tick} axisLine={false} tickLine={false} stroke={pal.grid} interval={0} />
+              <YAxis domain={[0, 100]} tick={c.tick} axisLine={false} tickLine={false} stroke={pal.grid} />
               <Tooltip {...c.tip} formatter={(v, k) => [`${v}%`, k === 'ours' ? t('a.ours') : t('a.simple')]} />
               <Legend {...c.legend} iconType="square" iconSize={9} formatter={(k) => (k === 'ours' ? t('a.ours') : t('a.simple'))} />
-              <Bar dataKey="ours" fill={pal.water} isAnimationActive={false} />
-              <Bar dataKey="naive" fill={pal.dim} isAnimationActive={false} />
+              <Bar radius={[4, 4, 0, 0]} dataKey="ours" fill={pal.water} isAnimationActive={false} />
+              <Bar radius={[4, 4, 0, 0]} dataKey="naive" fill={pal.dim} isAnimationActive={false} />
             </BarChart>
           </ResponsiveContainer>
         </div>
@@ -550,10 +564,9 @@ export function Dashboard({ net, onAlert }: { net: Network; onAlert: (id: number
   const [tab, setTab] = useState<Tab>('overview')
   const [sel, setSel] = useState(net.buildings[0].id)
   return (
-    <div className="dash">
+    <div className={`dash analytics-${tab}`}>
       <Toolbar tab={tab} setTab={setTab} />
-      <IncidentBanner onAlert={onAlert} />
-      <Kpis />
+      {tab !== 'overview' && <><IncidentBanner onAlert={onAlert} /><details className="analytics-system-summary"><summary>System summary</summary><Kpis /></details></>}
       {tab === 'overview' && <Overview net={net} sel={sel} setSel={setSel} />}
       {tab === 'patterns' && <UsagePatterns net={net} />}
       {tab === 'forecast' && <ForecastTab net={net} />}

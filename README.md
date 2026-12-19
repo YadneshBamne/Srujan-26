@@ -8,7 +8,24 @@ Team Sticky Notes · Srujan 2026. See [PRD.md](PRD.md) and [CONTRACT.md](CONTRAC
 
 A digital twin of a campus water network: a pump, 2 zones, 6 buildings with rooftop tanks, and 30 virtual IoT sensors (flow, pressure, level). The twin finds leaks **down to the pipe**, catches bursts, overflows, night-time leaks and broken sensors, closes valves by itself, forecasts demand, shares water fairly in a shortage, and alerts on WhatsApp. It's shown in 3D (campus, hardware, data journey) plus a dashboard. Demo script: [DEMO.md](DEMO.md). Build notes: [REVIEW.md](REVIEW.md).
 
-## Run it (2 terminals)
+## Run the complete app (recommended)
+
+From the repository root, with Python 3.11+ and Node.js 22+ installed:
+
+```bash
+python dev.py
+```
+
+This installs the backend dependencies in `.venv`, installs frontend dependencies
+if needed, initializes history only for a new database, and starts the API on
+port 8000 **before** starting Vite. Keep this terminal running; Ctrl+C stops both.
+Open Vite's URL and select **Forecast & actions** for the trained ML forecasts.
+
+`ECONNREFUSED 127.0.0.1:8000` means Vite is running without a reachable API—not
+that the ML panel is missing. Stop a frontend-only dev server before using this
+launcher. Backend startup errors are shown directly in the terminal.
+
+## Run it manually (2 terminals)
 
 ```bash
 # 1. backend (Python 3.11)
@@ -203,3 +220,99 @@ Hover a part for its name; click it for pins, a short explanation and the live r
 
 Pins in the combined wiring: flow 27, pressure 32 (moved from 34, which now reads TDS), TDS 34, turbidity 35,
 DS18B20 4, line-valve relay 26, source-valve relay 25. The Wokwi sketch still uses the single-box pins.
+
+### Two supply network views
+
+Overview has two explicitly separate networks:
+
+- **Area network** restores the original pump → zones → buildings schematic.
+  It reads live physical state and exposes pump, zone-valve and selected-inlet
+  controls. Detailed building diagnostics stay behind Inspect connection.
+- **City network** is a read-only synthetic planning model with over 2,400 junctions,
+  3,100 pipes and two reservoirs. Its neighbourhoods use unequal street blocks,
+  different local bearings, loops and cul-de-sacs rather than a warped grid. It supports pan/zoom, pipe selection (including a
+  keyboard-accessible selector) and velocity colouring. It is not the campus
+  network relabelled as a city, and it does not claim surveyed GIS or municipal
+  telemetry. Source heads and junction demands are synthetic; a linear
+  steady-state conductance model solves junction conservation, and velocity is
+  derived from flow and diameter. A calibrated city deployment still requires
+  real GIS, elevations, demands and a validated hydraulic model.
+
+Usage patterns and forecast charts use consistent system typography, muted solid
+colours and lighter axes. Long tables, findings and system summaries are expandable.
+Existing analytics data and forecast calculations are unchanged.
+
+New installs default to the light theme; saved preferences remain respected.
+
+Pipeline faults now reduce downstream delivery using a bounded demonstrator model:
+`remaining capacity = max(0, 1 - damage L/min / segment design L/min)`.
+Trunk, zone and service factors compound along a route. Measured upstream meters
+still include leaked water; `physical_readings.B*` reports delivered tank inflow,
+so the area map and delivery bars do not misrepresent escaped water as delivery.
+This is not a pressure-driven hydraulic solver.
+
+Repairing a fault (or marking its detected incident fixed) removes the source,
+resolves matching incidents and releases only its automatically owned isolation.
+Manual closures, other active damage and the separate quality interlock remain in
+force. Fault expiry uses the same repair handling. Commands refresh the physical
+snapshot immediately, even when paused, without advancing the clock, consuming tank
+water or rewriting sensor history.
+
+Run repair regressions from `backend/` with:
+`python -m unittest test_flow_repair.py test_quality.py test_regressions.py`.
+
+City planning-model checks (Node 22+):
+`node --experimental-strip-types --test frontend/tests/cityModel.test.ts`.
+These verify connectivity, reproducibility, finite values, diameter-derived
+velocities and per-junction/global conservation.
+
+### Tank inlet states and forecast display
+
+An inlet can correctly read zero while its building consumes stored tank water.
+Automatic float control closes refilling at 95% and restarts at 80%. The area map
+now distinguishes **Tank/Idle**, **Refilling**, **Isolated**, and **No delivery**;
+usage remains separately labelled. Selecting a connection exposes **Refill now**
+(`POST /api/buildings/{id}/refill`) for an early top-up below 95%. It requests flow,
+not an instant volume change, and cannot override a closed route or quality lock.
+
+Forecast profiles now blend recency-weighted day-of-week/hour observations with a
+weekday/weekend fallback and a bounded daily trend. No random noise is added to
+make forecasts appear different. The default chart shows 24h actual + 48h forecast;
+a separate seven-day view uses complete rolling 24-hour volume bins. Forecast
+polling follows the accelerated demo more closely (2 seconds rather than 30).
+
+Additional checks: `python -m unittest test_forecast_refill.py` from `backend/`.
+
+### Existing Vite process / command-lock error (Windows)
+
+Do not use `--bypass-lock`. Stop the earlier frontend terminal with Ctrl+C.
+If that terminal is gone, identify the listener in PowerShell:
+
+```powershell
+Get-NetTCPConnection -LocalPort 5173 -State Listen | Select-Object OwningProcess
+Get-Process -Id <PID>
+# Only after confirming this is the old project dev server:
+taskkill /PID <PID> /T /F
+python dev.py
+```
+
+The launcher now checks ports 8000 and 5173 before setup, fixes Vite to port 5173,
+and stops the child process tree on shutdown. It will not automatically terminate
+an existing server. A pip warning about leftover `~klearn` files after a successful
+install is separate from Vite's command lock.
+
+### SQLite “database is locked” during forecasts
+
+SQLite connections now use write-ahead logging (WAL), so model readers can take a
+consistent committed snapshot while the simulator writes, plus a 30-second busy
+timeout for short competing locks. Failed background writes close their database
+connection instead of potentially retaining a transaction lock. Both normal API
+connections and explicit model-training database paths use the same settings.
+
+After updating, stop all old API/seed/training processes and restart `python dev.py`
+once so the database can switch to WAL. Do not delete the database or its `-wal`
+/ `-shm` files; WAL files can contain committed data. Keep the SQLite database on
+a local disk, not a network share. Run `seed.py` only with the API stopped because
+it deliberately rebuilds the database.
+
+Regression: `cd backend && python -m unittest test_sqlite_forecast_lock -v`.

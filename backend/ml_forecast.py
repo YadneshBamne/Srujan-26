@@ -8,7 +8,6 @@ cannot drift the way a recursive one-step model does over 24 hours.
 Train once:  python ml_forecast.py            (writes models/forecast.joblib)
 Use:         from ml_forecast import forecast_24h
 """
-import sqlite3
 import sys
 from pathlib import Path
 
@@ -34,7 +33,7 @@ def load_wide(db_path=None):
     the local SQLite file otherwise, exactly like the rest of the backend.
     """
     import db as dbmod
-    con = sqlite3.connect(db_path) if db_path else dbmod.connect()
+    con = dbmod.sqlite_connect(db_path) if db_path else dbmod.connect()
     try:
         q = "SELECT ts, sensor_id, value FROM readings"
         if not db_path and dbmod.is_pg():

@@ -1,8 +1,38 @@
 // ML forecast panel: a trained gradient-boosting model predicts every building's tank
 // level for the next 24 hours from the readings history (backend/ml_forecast.py).
 // Kept in its own file so the dashboard grid and the charts above stay untouched.
-import { usePoll } from './live'
+import { useEffect, useState } from 'react'
+import { API, simMs } from './live'
 import { useTheme } from './prefs'
+
+// Keep transport failures separate from loading: a failed API is not training.
+function useMl<T>(path: string) {
+  const [data, setData] = useState<T | null>(null)
+  const [error, setError] = useState('')
+  const [retry, setRetry] = useState(0)
+  useEffect(() => {
+    let active = true
+    const controller = new AbortController()
+    const load = async () => {
+      try {
+        const response = await fetch(API + path, { signal: controller.signal })
+        const body = await response.json()
+        if (!response.ok) throw new Error(body.detail || `Request failed (${response.status})`)
+        if (active) { setData(body); setError('') }
+      } catch (e) {
+        if (active) setError(e instanceof Error ? e.message : 'Cannot reach forecast service')
+      }
+    }
+    void load()
+    const timer = setInterval(() => { void load() }, 60000)
+    return () => { active = false; controller.abort(); clearInterval(timer) }
+  }, [path, retry])
+  return { data, error, reload: () => { setError(''); setRetry((n) => n + 1) } }
+}
+
+function ModelError({ error, reload }: { error: string; reload: () => void }) {
+  return <div role="alert" className="ml-error"><b>Trained forecast unavailable</b><p>{error}</p><button onClick={reload}>Retry</button></div>
+}
 
 type Point = { ts: string; level_pct: number }
 type BuildingForecast = {
@@ -56,8 +86,9 @@ const dayLabel = (iso: string) =>
 
 /** Next 7 days of demand, per building and for the campus. */
 function Demand7({ pal }: { pal: ReturnType<typeof useTheme>['pal'] }) {
-  const d = usePoll<MlDemand>('/api/ml/demand', 300000)
-  if (!d) return null
+  const { data: d, error, reload } = useMl<MlDemand>('/api/ml/demand')
+  if (error) return <ModelError error={error} reload={reload} />
+  if (!d) return <p className="sub" role="status">Loading trained demand forecast…</p>
   const peak = Math.max(...d.total.map((x) => x.litres), 1)
   return (
     <>
@@ -82,23 +113,25 @@ function Demand7({ pal }: { pal: ReturnType<typeof useTheme>['pal'] }) {
 
 export function MlForecast() {
   const { pal } = useTheme()
-  const f = usePoll<MlForecast>('/api/ml/forecast', 60000)
-  if (!f) return <div className="panel ml-fc"><h3>ML tank forecast</h3><p className="sub">Training the model on the readings history…</p></div>
+  const { data: f, error, reload } = useMl<MlForecast>('/api/ml/forecast')
+  if (!f) return <div className="panel ml-fc"><h3>Trained ML forecasts</h3>{error ? <ModelError error={error} reload={reload} /> : <p className="sub" role="status">Loading trained tank forecast…</p>}<Demand7 pal={pal} /></div>
 
   const gain = f.accuracy.baseline_24h_pct
     ? Math.round(100 * (1 - f.accuracy.mae_24h_pct / f.accuracy.baseline_24h_pct))
     : 0
-  const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  const clock = (iso: string) => new Date(simMs(iso)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })
 
   return (
     <div className="panel ml-fc">
       <div className="phead">
-        <h3>ML tank forecast · next 24 h</h3>
+        <h3>Trained ML · tank levels, next 24 h</h3>
         <span className="ml-badge" title="mean absolute error at 24 hours, against a persistence baseline">
           {f.accuracy.mae_24h_pct}% error · {gain}% better than flat
         </span>
       </div>
-      <table className="ml-table">
+      <p className="sub">Based on stored readings through {f.generated_for} (simulation time). Trained model forecasts are separate from the usage profile below.</p>
+      {error && <ModelError error={error} reload={reload} />}
+      <div className="ml-table-scroll"><table className="ml-table">
         <thead>
           <tr><th>Building</th><th>Now</th><th>24 h shape</th><th>Trough</th></tr>
         </thead>
@@ -117,7 +150,7 @@ export function MlForecast() {
             )
           })}
         </tbody>
-      </table>
+      </table></div>
       <Demand7 pal={pal} />
       <p className="sub">
         Tank shape: gradient boosting, trained on 120 days of readings · {f.buildings.length} buildings ·

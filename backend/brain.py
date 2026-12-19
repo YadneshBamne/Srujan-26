@@ -242,7 +242,7 @@ class Brain:
                    target=valve or N.PUMP["id"], saved_l=round(max(0.0, a["rate"]) * MANUAL_RESPONSE_MIN))
         self._ids[1] += 1
         if self.control is not None:
-            self.control.set_pump(False) if valve is None else self.control.set_valve(valve, "CLOSED")
+            self.control.set_pump(False, owner=a["id"]) if valve is None else self.control.set_valve(valve, "CLOSED", owner=a["id"])
         a["status"] = "mitigated"
         a["action"] = f"{'Stopped pump' if valve is None else 'Closed valve'} {act['target']} automatically"
         self.actions.append(act)

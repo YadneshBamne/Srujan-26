@@ -1,5 +1,6 @@
 psycopg[binary]>=3.1   # only for NeonDB; SQLite needs nothing
 fastapi>=0.110
 uvicorn[standard]>=0.29
-scikit-learn>=1.4
+scikit-learn==1.7.2 # shipped joblib artifacts were trained with this version
 joblib>=1.3
+pandas>=2.0

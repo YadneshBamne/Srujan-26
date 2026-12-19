@@ -202,7 +202,7 @@ export default function App() {
       {detail != null && <AlertDetail id={detail} onClose={() => setDetail(null)} />}
       {view === 'hardware' && current && <Suspense fallback={null}><HardwareOverlay node={current} /></Suspense>}
       {view === 'combined' && current && <Suspense fallback={null}><HardwareOverlay node={current} combined /></Suspense>}
-      {!net && <div className="loading">Connecting to the campus network…</div>}
+      {!net && <div className="loading" role="status"><strong>Waiting for the AquaTwin API</strong><p>The dashboard and ML forecasts need the backend on port 8000.</p><p>From the repository root run <code>python dev.py</code> to start both services.</p><small>If it exits, check the backend terminal for the startup error.</small></div>}
     </div>
   )
 }

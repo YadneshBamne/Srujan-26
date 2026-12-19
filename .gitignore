@@ -7,3 +7,7 @@ dist/
 
 .venv/
 .cache/
+
+# SQLite WAL and shared-memory sidecars
+*.db-wal
+*.db-shm

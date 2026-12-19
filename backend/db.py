@@ -29,13 +29,31 @@ def is_pg():
     return bool(os.environ.get("DATABASE_URL")) and not os.environ["DATABASE_URL"].startswith("sqlite:///")
 
 
+def sqlite_connect(path):
+    """WAL lets forecast snapshots read while the simulator writes.
+
+    busy_timeout also covers short schema/checkpoint/competing-writer locks.
+    Keep SQLite's default synchronous durability setting.
+    """
+    conn = sqlite3.connect(path, timeout=30, check_same_thread=False)
+    try:
+        conn.execute('PRAGMA busy_timeout=30000')
+        mode = conn.execute('PRAGMA journal_mode').fetchone()[0]
+        if mode.lower() != 'wal':
+            conn.execute('PRAGMA journal_mode=WAL').fetchone()
+        return conn
+    except Exception:
+        conn.close()
+        raise
+
+
 def connect():
     if is_pg():
         import psycopg                               # only needed for NeonDB
         return psycopg.connect(os.environ["DATABASE_URL"])
     url = os.environ.get("DATABASE_URL", "")
     path = url.removeprefix("sqlite:///") if url.startswith("sqlite:///") else os.environ.get("SQLITE_PATH", "aquatwin.db")
-    return sqlite3.connect(path, check_same_thread=False)  # we lock it ourselves
+    return sqlite_connect(path)
 
 
 def sql(q):

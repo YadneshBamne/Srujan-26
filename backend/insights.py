@@ -52,27 +52,41 @@ class Insights:
 
     @staticmethod
     def _fit(hist, days=14):
-        """Profile (weekday/weekend x hour) x linear trend over the last `days` days. -> predict(hour_dt), resid sd."""
+        """Recency-weighted weekday/hour profile with shrinkage and bounded trend."""
         hist = hist[-days * 24:]
         prof = defaultdict(list)
-        for h, v in hist:
-            prof[(h.weekday() >= 5, h.hour)].append(v)
-        prof = {k: mean(v) for k, v in prof.items()}
+        weekday = defaultdict(list)
+        for index, (h, v) in enumerate(hist):
+            # Recent matching weekdays matter more, with a broad-profile fallback
+            # when only one or two observations are available for that weekday.
+            weight = 0.94 ** ((len(hist) - index - 1) / 24)
+            prof[(h.weekday() >= 5, h.hour)].append((v, weight))
+            weekday[(h.weekday(), h.hour)].append((v, weight))
+        weighted = lambda rows: sum(v * w for v, w in rows) / sum(w for _, w in rows)
+        prof = {k: weighted(v) for k, v in prof.items()}
+        weekday = {k: (weighted(v), len(v)) for k, v in weekday.items()}
+
+        def profile(h):
+            broad = prof.get((h.weekday() >= 5, h.hour), 0.0)
+            specific, count = weekday.get((h.weekday(), h.hour), (broad, 0))
+            blend = min(.8, count / (count + 1))
+            return broad * (1 - blend) + specific * blend
         daily = defaultdict(float)
         expect = defaultdict(float)
         for h, v in hist:
             daily[h.date()] += v
-            expect[h.date()] += prof[(h.weekday() >= 5, h.hour)]
+            expect[h.date()] += profile(h)
         days_ = sorted(daily)
         x = [(d - days_[-1]).days for d in days_]
-        y = [daily[d] / expect[d] for d in days_]                  # each day's level vs its usual pattern
+        y = [daily[d] / expect[d] if expect[d] > 0 else 1.0 for d in days_]                  # each day's level vs its usual pattern
         mx, my = mean(x), mean(y)
         sxx = sum((a - mx) ** 2 for a in x)
         slope = sum((a - mx) * (b - my) for a, b in zip(x, y)) / sxx if sxx else 0.0
+        slope = max(-.02, min(.02, slope))
         level = lambda d: my + slope * ((d - days_[-1]).days - mx)  # noqa: E731
 
         def predict(h):
-            return max(0.0, prof.get((h.weekday() >= 5, h.hour), 0.0) * level(h.date()))
+            return max(0.0, profile(h) * max(.1, level(h.date())))
         sd = pstdev([v - predict(h) for h, v in hist]) if len(hist) > 1 else 0.0
         return predict, sd, slope
 
@@ -87,16 +101,17 @@ class Insights:
                     hi=round(predict(h) + 1.96 * sd, 2)) for h in hours]
         nxt = sum(p["value"] for p in pts) * 60
         last = sum(v for _, v in hist[-days * 24:]) * 60
-        daily, n = defaultdict(float), defaultdict(int)
-        for p in pts:
-            daily[p["ts"][:10]] += p["value"] * 60
-            n[p["ts"][:10]] += 1
+        # Seven full rolling 24-hour windows, including when the forecast starts
+        # mid-day. Do not silently drop both partial calendar days.
+        daily = [dict(date=pts[i]["ts"][:10], start=pts[i]["ts"],
+                      litres=round(sum(p["value"] for p in pts[i:i + 24]) * 60))
+                 for i in range(0, len(pts), 24)]
         backtest = []                                    # the same test mape() scores: fit up to a week ago, predict that week
         if len(hist) >= (14 + days) * 24:
             bt, _, _ = self._fit(hist[:-days * 24])
             backtest = [dict(ts=h.isoformat(), actual=round(v, 2), predicted=round(bt(h), 2)) for h, v in hist[-days * 24:]]
         return dict(key=key, hourly=pts,
-                    daily=[dict(date=d, litres=round(v)) for d, v in sorted(daily.items()) if n[d] == 24],
+                    daily=daily,
                     next_7d_litres=round(nxt), last_7d_litres=round(last),
                     change_pct=round(100 * (nxt - last) / last, 1) if last else None,
                     trend_pct_per_week=round(700 * slope, 1), mape_daily_pct=self.mape(key), backtest=backtest)
@@ -134,7 +149,8 @@ class Insights:
         for h, v in test:
             act[h.date()] += v
             pred[h.date()] += predict(h)
-        return round(100 * mean(abs(pred[d] - act[d]) / act[d] for d in act if act[d] > 0), 1)
+        errors = [abs(pred[d] - act[d]) / act[d] for d in act if act[d] > 0]
+        return round(100 * mean(errors), 1) if errors else None
 
     # ---- historical consumption patterns (PS03: "analyse historical consumption patterns") -------
     def patterns(self, days=30):

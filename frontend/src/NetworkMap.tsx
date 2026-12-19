@@ -3,7 +3,7 @@
 // The 3D campus shows where things are; this shows how water moves between the numbers.
 import { useT } from './i18n'
 import { useLive, type Network } from './live'
-import { useTheme } from './prefs'
+import { PALETTES, useTheme } from './prefs'
 import { buildingStatus, worstTone } from './status'
 
 const W = 800, H = 300
@@ -40,15 +40,15 @@ function Valve({ x, y, id, closed, vertical, pal }: { x: number; y: number; id: 
   )
 }
 
-export function NetworkMap({ net, sel, onSelect }: { net: Network; sel: string; onSelect: (id: string) => void }) {
+export function NetworkMap({ net, sel, onSelect, dark = false }: { net: Network; sel: string; onSelect: (id: string) => void; dark?: boolean }) {
   const m = useLive(500)
-  const { pal } = useTheme()
+  const theme = useTheme()
+  const pal = dark ? PALETTES.dark : theme.pal
   const { t, bname } = useT()
-  const r = m?.readings ?? {}
+  const r = m?.physical_readings ?? m?.readings ?? {}
   const v = (id: string) => r[id] ?? 0
-  const open = m?.open_alerts ?? []
-  const badPipe = (p: string) => open.some((a) => a.location === p && (a.type === 'burst' || a.type === 'leak'))
-  const pump = m?.pump !== 'OFF'
+  const badPipe = (p: string) => m?.faults.some((f) => f.target === p && (f.type === 'burst' || f.type === 'leak')) ?? false
+  const pump = m?.pump !== 'OFF' && m?.quality?.valve !== 'CLOSED'
   const closed = (id: string) => m?.valves[id] === 'CLOSED'
   const st = (pipe: string, flowing: boolean): PipeState => (badPipe(pipe) ? 'bad' : flowing ? 'flow' : 'dry')
   const label = (x: number, y: number, text: string, anchor: 'start' | 'middle' | 'end' = 'middle') =>
@@ -80,9 +80,9 @@ export function NetworkMap({ net, sel, onSelect }: { net: Network; sel: string; 
               return (
                 <g key={b.id} className="nm-b" onClick={() => onSelect(b.id)} role="button" tabIndex={0}
                   onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onSelect(b.id) }}>
-                  <Pipe d={`M${x} ${y} V${pipeEnd}`} state={st(b.pipe, sOpen)} lpm={v('B' + b.id)} pal={pal} />
+                  <Pipe d={`M${x} ${y} V${pipeEnd}`} state={st(b.pipe, sOpen && v('B' + b.id) > .5)} lpm={v('B' + b.id)} pal={pal} />
                   <Valve x={x} y={(y + pipeEnd) / 2} id={b.valve} closed={closed(b.valve)} vertical pal={pal} />
-                  {label(x + 14, (y + pipeEnd) / 2 + 4, `${v('B' + b.id).toFixed(0)}`, 'start')}
+                  {label(x + 14, (y + pipeEnd) / 2 + 4, m?.inlets?.[b.id] === 'tank_supply' ? 'Tank' : `${v('B' + b.id).toFixed(0)}`, 'start')}
                   <rect x={x - 66} y={by} width={132} height={50} rx={7} fill={pal.node} stroke={edge} strokeWidth={sel === b.id ? 1.75 : 1} />
                   {/* tank: a vertical gauge at the right edge of the box */}
                   <rect x={x + 47} y={by + 8} width={10} height={34} rx={2.5} fill={pal.grid} />
@@ -90,7 +90,8 @@ export function NetworkMap({ net, sel, onSelect }: { net: Network; sel: string; 
                     fill={lvl <= 10 ? pal.bad : lvl >= 97 ? pal.warn : pal.water} />
                   {tone !== 'ok' && <circle cx={x - 53} cy={by + 16} r={3.5} fill={tone === 'bad' ? pal.bad : pal.warn} />}
                   <text x={x - (tone !== 'ok' ? 45 : 56)} y={by + 20} className="nm-name">{bname(b.name)}</text>
-                  <text x={x - 56} y={by + 39} className="nm-sub">{v('C' + b.id).toFixed(1)} L/min · {lvl.toFixed(0)}%</text>
+                  <text x={x - 56} y={by + 39} className="nm-sub">Use {v('C' + b.id).toFixed(1)} L/min · {lvl.toFixed(0)}%</text>
+                  <title>{bname(b.name)}: inlet {v('B' + b.id).toFixed(1)} L/min; {m?.inlets?.[b.id] === 'tank_supply' ? 'using stored water; automatic refill below 80%' : m?.inlets?.[b.id] ?? 'live supply'}</title>
                 </g>
               )
             })}

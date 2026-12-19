@@ -88,8 +88,8 @@ with TestClient(app) as c:
         check("GET /api/faults shows the active burst", c.get("/api/faults").json()["active"][0]["id"] == f["id"])
 
         c.post("/api/valves/V-B", json=dict(state="CLOSED"))
-        m, _ = until(ws, lambda m: m["valves"].get("V-B") == "CLOSED" and m["readings"], 3)
-        check("manual valve close -> zone B flow 0", m is not None and m["readings"]["Z2"] == 0)
+        m, _ = until(ws, lambda m: m["valves"].get("V-B") == "CLOSED" and m.get("physical_readings", {}).get("Z2") == 0, 3)
+        check("manual valve close -> zone B flow 0", m is not None and m["physical_readings"]["Z2"] == 0)
 
         c.post("/api/reset")
         m, _ = until(ws, lambda m: not m["open_alerts"] and all(v == "OPEN" for v in m["valves"].values()), 3)

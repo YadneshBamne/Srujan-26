@@ -88,12 +88,16 @@ def twin(at_hour, ticks, **fault):
     return diff, ra, rb, tb
 
 
-d, *_ = twin(10, 12, type="leak", target="ZA", magnitude=20)
-check("leak on ZA: Z1 and M0 +20, buildings unchanged",
-      abs(d("Z1") - 20) < 1 and abs(d("M0") - 20) < 1 and all(abs(d(f"B{i}")) < 0.5 for i in "123"),
-      f"Z1 {d('Z1'):+.1f}, M0 {d('M0'):+.1f}, B1-3 {[round(d(f'B{i}'), 2) for i in '123']}")
-d, *_ = twin(10, 12, type="leak", target="S2", magnitude=20)
-check("leak on service pipe S2: B2 +20, C2 unchanged", abs(d("B2") - 20) < 1 and abs(d("C2")) < 0.5,
+d, _, _, truth = twin(10, 12, type="leak", target="ZA", magnitude=20)
+check("leak on ZA: lost water is metered and zone A delivery falls",
+      all(abs(t["true"]["Z1"] - sum(t["true"][f"B{i}"] for i in "123") - 20) < 1e-6 for t in truth)
+      and all(t["inflow"][b["id"]] <= b["fill_lpm"] * (1 - 20 / sum(x["fill_lpm"] for x in N.BUILDINGS if x["zone"] == "A")) + 1e-6
+              for t in truth for b in N.BUILDINGS if b["zone"] == "A")
+      and all(abs(d(f"B{i}")) < .5 for i in "456"),
+      f"B1-3 {[round(d(f'B{i}'), 2) for i in '123']}")
+d, _, _, truth = twin(10, 12, type="leak", target="S2", magnitude=20)
+check("leak on S2: meter includes loss, delivery reduced, stored water still serves use",
+      all(abs(t["true"]["B2"] - t["inflow"]["2"] - 20) < 1e-6 for t in truth) and abs(d("C2")) < .5,
       f"B2 {d('B2'):+.1f}, C2 {d('C2'):+.2f}")
 for pipe, sensor in (("T1", "PR_M0"), ("ZA", "PR_Z1")):
     d, *_ = twin(2, 6, type="burst", target=pipe)

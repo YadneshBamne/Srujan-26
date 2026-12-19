@@ -63,6 +63,7 @@ class Simulator:
         self.level = {b["id"]: 0.6 * b["tank_l"] for b in N.BUILDINGS}
         self.float_open = {b["id"]: True for b in N.BUILDINGS}
         self.valves = {v: "OPEN" for v in N.VALVES}
+        self.auto_controls = {}  # control -> alert that owns its automatic isolation
         self.pump_on = True
         self.quality_open = True
         self.supply_limit, self.fair = None, True   # limit = fraction of campus average demand (M4 fair supply)
@@ -104,12 +105,20 @@ class Simulator:
                 self.active.remove(f)
                 return f
 
-    def set_valve(self, valve, state):
+    def set_valve(self, valve, state, owner=None):
         if valve not in self.valves or state not in ("OPEN", "CLOSED"):
             raise ValueError(f"bad valve command {valve} {state}")
+        if owner is None:
+            self.auto_controls.pop(valve, None)
+        if owner is not None and self.valves[valve] != state:
+            self.auto_controls[valve] = owner
         self.valves[valve] = state
 
-    def set_pump(self, on):
+    def set_pump(self, on, owner=None):
+        if owner is None:
+            self.auto_controls.pop("P1", None)
+        if owner is not None and self.pump_on != bool(on):
+            self.auto_controls["P1"] = owner
         self.pump_on = bool(on)
 
     # ---- one tick -------------------------------------------------------
@@ -166,7 +175,20 @@ class Simulator:
         cap = N.PUMP_CAP if self.supply_limit is None else self.supply_limit * N.MEAN_DEMAND
         for f in faults("supply_cut"):
             cap *= 1 - f["magnitude"]
-        inflow = allocate(req, cap, self.fair, self.recent_use)
+        # A damaged segment loses delivery capacity as well as leaking. This is
+        # a scoped demonstrator model, not a calibrated hydraulic solver: damage
+        # consumes a fraction of that segment's design capacity, clamped at zero.
+        design = {"T1": sum(b["fill_lpm"] for b in N.BUILDINGS)}
+        design.update({z["pipe"]: sum(b["fill_lpm"] for b in N.BUILDINGS if b["zone"] == k)
+                       for k, z in N.ZONES.items()})
+        design.update({b["pipe"]: b["fill_lpm"] for b in N.BUILDINGS})
+        damage = {p: 0.0 for p in N.PIPES}
+        for f in faults("leak") + faults("burst"):
+            damage[f["target"]] += f["magnitude"]
+        delivery = {p: max(0.0, 1 - damage[p] / design[p]) for p in N.PIPES}
+        delivered_req = {b["id"]: req[b["id"]] * delivery["T1"] * delivery[N.ZONES[b["zone"]]["pipe"]] * delivery[b["pipe"]]
+                         for b in N.BUILDINGS}
+        inflow = allocate(delivered_req, cap, self.fair, self.recent_use)
 
         # tanks
         cons, spill = {}, {}

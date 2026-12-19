@@ -16,6 +16,7 @@ export type Msg = {
   quality?: Omit<QualityState, 'history'>
   sim_time: string; speed: number; paused: boolean
   physical_readings?: Record<string, number>
+  inlets?: Record<string, 'isolated' | 'refilling' | 'tank_supply' | 'no_delivery'>
   readings: Record<string, number | null>
   valves: Record<string, 'OPEN' | 'CLOSED'>; pump: 'ON' | 'OFF'
   new_alerts: Alert[]; new_actions: Action[]; open_alerts: Alert[]; faults: Fault[]
