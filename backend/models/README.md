@@ -11,10 +11,10 @@ reference as `data/aquatwin-readings-120d.csv.gz`.
 
 | model | metric | model | baseline |
 | --- | --- | --- | --- |
-| 24 h tank level (all horizons 5 min – 24 h) | MAE | **2.32 %** | — |
-| 24 h tank level | R² | **0.544** | — |
-| 24 h tank level, 24 h ahead | MAE | **3.73 %** | 6.09 % (persistence) |
-| 7-day demand | MAE | **1,041 L/day** | 5,249 L/day (7-day average) |
+| 24 h tank level (all horizons 5 min – 24 h) | MAE | **2.23 %** | — |
+| 24 h tank level | R² | **0.569** | — |
+| 24 h tank level, 24 h ahead | MAE | **3.38 %** | 4.59 % (persistence) |
+| 7-day demand | MAE | **1,036 L/day** | 5,250 L/day (7-day average) |
 
 The baseline is what the twin would say without a model — "the level stays where it is", or
 "next week looks like this week's average" — so the improvement is measured, not asserted.
